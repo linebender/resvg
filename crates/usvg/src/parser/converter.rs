@@ -581,10 +581,7 @@ fn convert_element_impl(
             super::image::convert(node, state, cache, parent);
         }
         EId::Text => {
-            #[cfg(feature = "text")]
-            {
-                super::text::convert(node, state, cache, parent);
-            }
+            super::text::convert(node, state, cache, parent);
         }
         EId::Svg => {
             // Only the outermost `svg` reaches this point; nested `svg` elements are
@@ -652,10 +649,7 @@ fn convert_clip_path_elements_impl(
             }
         }
         EId::Text => {
-            #[cfg(feature = "text")]
-            {
-                super::text::convert(node, state, cache, parent);
-            }
+            super::text::convert(node, state, cache, parent);
         }
         _ => {
             log::warn!("'{}' is no a valid 'clip-path' child.", tag_name);
