@@ -902,7 +902,7 @@ fn text_path_start_offset_is_accurate() {
         ..usvg::Resolvers::default()
     };
 
-    // The first glyph starts 20 units along a horizontal, vertical, or curved path.
+    // The first glyph starts 20 units along horizontal and vertical paths.
     // The collinear cubic has a non-uniform parameterization.
     for (path, x, y) in [
         ("M20 125 H376", 40.0, 125.0),
