@@ -781,3 +781,50 @@ fn image_too_thin_to_fit_is_skipped() {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
     assert!(!tree.root().has_children());
 }
+
+#[test]
+fn marker_cycle_only_through_display_none_element() {
+    // Marker `a` references `b` only from a `display="none"` path, which is never rendered,
+    // so the reference from `b` to `a` is not circular and must be kept.
+    let svg = "
+    <svg xmlns='http://www.w3.org/2000/svg' width='200' height='100' viewBox='0 0 200 100'>
+        <defs>
+            <marker id='a' markerWidth='20' markerHeight='20' refX='10' refY='10'
+                    markerUnits='userSpaceOnUse' overflow='visible'>
+                <circle cx='10' cy='10' r='8' fill='green'/>
+                <path d='M 0 0 L 10 10' display='none' marker-start='url(#b)'/>
+            </marker>
+            <marker id='b' markerWidth='40' markerHeight='40' refX='20' refY='20'
+                    markerUnits='userSpaceOnUse' overflow='visible'>
+                <path d='M 10 20 L 30 20' stroke='black' stroke-width='2' marker-start='url(#a)'/>
+            </marker>
+        </defs>
+        <path d='M 40 50 L 160 50' stroke='black' stroke-width='2'
+              marker-start='url(#b)' marker-end='url(#b)'/>
+    </svg>
+    ";
+
+    fn count_green(group: &usvg::Group) -> usize {
+        let mut count = 0;
+        for node in group.children() {
+            match node {
+                usvg::Node::Group(g) => count += count_green(g),
+                usvg::Node::Path(p) => {
+                    let is_green = matches!(
+                        p.fill().map(|f| f.paint()),
+                        Some(usvg::Paint::Color(c)) if *c == Color::new_rgb(0, 128, 0)
+                    );
+                    if is_green {
+                        count += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        count
+    }
+
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+    // One green circle at each end of the line.
+    assert_eq!(count_green(tree.root()), 2);
+}
