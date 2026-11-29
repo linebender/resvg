@@ -22,7 +22,7 @@ Roboto Flex (Variable Font)
 3. Copy OFL license from https://github.com/googlefonts/roboto-flex/blob/main/OFL.txt
 
 Noto Sans No OS2
-1. Run `pyftsubset NotoSans-Regular.ttf --text="Text " --name-IDs='*' --output-file=NotoSansNoOS2.subset.ttf`
+1. Run `pyftsubset NotoSans-Regular.ttf --text="Text " --name-IDs='*' --recalc-bounds --output-file=NotoSansNoOS2.subset.ttf`
 2. Delete the `OS/2` table (`del font["OS/2"]` in fontTools) so the font has no subscript and superscript metrics.
 3. Rename the family in the `name` table (IDs 1, 3, 4 and 6) to "Noto Sans No OS2" / "NotoSansNoOS2" (so that
 it does not shadow Noto Sans in tests).
