@@ -1276,11 +1276,11 @@ fn resolve_font(
     // 0.2 and 0.4 are generic offsets used by some applications (Inkscape/librsvg).
     let subscript_offset = match style_metrics.subscript {
         Some(metrics) => metrics.y_offset.to_f32().round() as i16,
-        None => (units_per_em.get() as f32 / 0.2).round() as i16,
+        None => (units_per_em.get() as f32 * 0.2).round() as i16,
     };
     let superscript_offset = match style_metrics.superscript {
         Some(metrics) => metrics.y_offset.to_f32().round() as i16,
-        None => (units_per_em.get() as f32 / 0.4).round() as i16,
+        None => (units_per_em.get() as f32 * 0.4).round() as i16,
     };
 
     Some(ResolvedFont {

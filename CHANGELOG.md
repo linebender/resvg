@@ -23,6 +23,8 @@ This changelog also contains important changes in dependencies.
 
 ### Fixed
 
+- `baseline-shift="sub"` and `"super"` with a font that has no subscript and superscript metrics (no OS/2
+  table) now shift by the intended 0.2 and 0.4 em instead of 5 and 2.5 em.
 - Orientation of `orient="auto"` markers next to Bézier control points that coincide with their
   vertex, at the shared vertex of closed subpaths, and next to zero-length segments. (#1173)
 - Default filter primitive subregion: a primitive without `x`, `y`, `width` or `height` now uses
