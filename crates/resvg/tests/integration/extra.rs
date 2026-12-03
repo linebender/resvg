@@ -80,3 +80,27 @@ fn render_node_filter_on_empty_group() {
 fn render_node_filter_with_transform_on_shape() {
     assert_eq!(render_node("extra/filter-with-transform-on-shape", "g1"), 0);
 }
+
+#[test]
+fn svg_root_background_shorthand_sets_and_resets_the_color() {
+    for (style, expected) in [
+        ("background: #00ff00", [0, 255, 0, 255]),
+        ("background-color: red; background: none", [0, 0, 0, 0]),
+        (
+            "background: red !important; background-color: blue",
+            [255, 0, 0, 255],
+        ),
+    ] {
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2' style='{style}'/>"
+        );
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+        let mut pixels = tiny_skia::Pixmap::new(2, 2).unwrap();
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::identity(),
+            &mut pixels.as_mut(),
+        );
+        assert_eq!(&pixels.data()[..4], &expected, "{style}");
+    }
+}
