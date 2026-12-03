@@ -53,7 +53,10 @@ pub(crate) fn convert(
 
     // Resolve linked clip path.
     let mut clip_path = None;
-    if let Some(link) = node.attribute::<SvgNode>(AId::ClipPath) {
+    if let Some(link) = node
+        .attribute::<SvgNode>(AId::ClipPath)
+        .filter(|link| link.tag_name() == Some(EId::ClipPath))
+    {
         clip_path = convert(link, state, object_bbox, cache);
 
         // Linked `clipPath` must be valid.

@@ -744,7 +744,10 @@ pub(crate) fn convert_group(
     // But `clip-path` can.
 
     let mut clip_path = None;
-    if let Some(link) = node.attribute::<SvgNode>(AId::ClipPath) {
+    if let Some(link) = node
+        .attribute::<SvgNode>(AId::ClipPath)
+        .filter(|link| link.tag_name() == Some(EId::ClipPath))
+    {
         clip_path = super::clippath::convert(link, state, &object_bbox, cache);
         if clip_path.is_none() {
             return None;
