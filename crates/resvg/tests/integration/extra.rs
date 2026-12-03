@@ -80,3 +80,29 @@ fn render_node_filter_on_empty_group() {
 fn render_node_filter_with_transform_on_shape() {
     assert_eq!(render_node("extra/filter-with-transform-on-shape", "g1"), 0);
 }
+
+#[test]
+fn nested_clipped_children_keep_overlapping_clip_coverage() {
+    let svg = "
+        <svg xmlns='http://www.w3.org/2000/svg' width='40' height='10'>
+            <defs>
+                <clipPath id='inner'><rect width='40' height='10'/></clipPath>
+                <clipPath id='outer'>
+                    <rect width='20' height='10'/>
+                    <rect x='10' width='20' height='10' clip-path='url(#inner)'/>
+                </clipPath>
+            </defs>
+            <rect width='40' height='10' clip-path='url(#outer)'/>
+        </svg>";
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+    let mut pixels = tiny_skia::Pixmap::new(40, 10).unwrap();
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::identity(),
+        &mut pixels.as_mut(),
+    );
+    for x in [5, 15, 25] {
+        assert_eq!(pixels.pixel(x, 5).unwrap().alpha(), 255, "x = {x}");
+    }
+    assert_eq!(pixels.pixel(35, 5).unwrap().alpha(), 0);
+}
