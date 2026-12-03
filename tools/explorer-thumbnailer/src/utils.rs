@@ -29,8 +29,9 @@ pub unsafe fn tree_from_istream(pstream: LPSTREAM) -> Result<usvg::Tree, Error> 
     }
     svg_data.set_len(len as usize);
 
+    let font_resolver = usvg::FontdbResolver::system();
     let opt = usvg::Options {
-        font_resolver: std::sync::Arc::new(usvg::FontdbResolver::system()),
+        font_resolver: &font_resolver,
         ..usvg::Options::default()
     };
 

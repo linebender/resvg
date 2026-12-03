@@ -4,7 +4,6 @@
 #![allow(clippy::uninlined_format_args)]
 
 use std::path;
-use std::sync::Arc;
 
 use usvg::DEFAULT_MAX_DEPTH;
 use usvg::fontdb;
@@ -31,13 +30,11 @@ where
 }
 
 fn process() -> Result<(), String> {
-    let args = match parse_args() {
-        Ok(args) => args,
-        Err(e) => {
-            println!("{}", HELP);
-            return Err(e);
-        }
-    };
+    let cli_args = collect_args()
+        .map_err(|e| e.to_string())
+        .inspect_err(|_| println!("{}", HELP))?;
+    let font_resolver = font_resolver(&cli_args);
+    let args = parse_args(cli_args, &font_resolver).inspect_err(|_| println!("{}", HELP))?;
 
     // Do not print warnings during bounding box queries.
     //
@@ -458,7 +455,7 @@ fn list_fonts(args: &FontArgs) {
     }
 }
 
-struct Args {
+struct Args<'a> {
     in_svg: InputFrom,
     out_png: Option<OutputTo>,
     query_all: bool,
@@ -468,14 +465,25 @@ struct Args {
     export_area_drawing: bool,
     perf: bool,
     quiet: bool,
-    usvg: usvg::Options<'static>,
+    usvg: usvg::Options<'a>,
     fit_to: FitTo,
     background: Option<svgtypes::Color>,
 }
 
-fn parse_args() -> Result<Args, String> {
-    let args = collect_args().map_err(|e| e.to_string())?;
+fn font_resolver(args: &CliArgs) -> usvg::FontdbResolver {
+    // Loading fonts is expensive, so only do it once text needs a font.
+    let font_args = args.fonts.clone();
+    let perf = args.perf;
+    usvg::FontdbResolver::new(move || {
+        timed(perf, "FontDB", || {
+            let mut fontdb = fontdb::Database::new();
+            load_fonts(&font_args, &mut fontdb);
+            fontdb
+        })
+    })
+}
 
+fn parse_args(args: CliArgs, font_resolver: &usvg::FontdbResolver) -> Result<Args<'_>, String> {
     if args.list_fonts {
         list_fonts(&args.fonts);
         std::process::exit(0);
@@ -568,17 +576,6 @@ fn parse_args() -> Result<Args, String> {
         None => None,
     };
 
-    // Loading fonts is expensive, so only do it once text needs a font.
-    let font_args = args.fonts.clone();
-    let perf = args.perf;
-    let font_resolver = usvg::FontdbResolver::new(move || {
-        timed(perf, "FontDB", || {
-            let mut fontdb = fontdb::Database::new();
-            load_fonts(&font_args, &mut fontdb);
-            fontdb
-        })
-    });
-
     let usvg = usvg::Options {
         resources_dir,
         dpi: args.dpi as f32,
@@ -593,7 +590,7 @@ fn parse_args() -> Result<Args, String> {
         image_rendering: args.image_rendering,
         default_size,
         image_href_resolver: usvg::ImageHrefResolver::default(),
-        font_resolver: Arc::new(font_resolver),
+        font_resolver,
         max_depth: DEFAULT_MAX_DEPTH,
         style_sheet,
     };

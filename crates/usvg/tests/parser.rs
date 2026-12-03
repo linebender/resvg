@@ -600,8 +600,9 @@ fn flattened_text_should_inherit_absolute_transform() {
 
     let mut fontdb = usvg::fontdb::Database::new();
     fontdb.load_fonts_dir(env!("CARGO_MANIFEST_DIR").to_string() + "/../resvg/tests/fonts");
+    let font_resolver = usvg::FontdbResolver::new(move || fontdb);
     let opts = usvg::Options {
-        font_resolver: std::sync::Arc::new(usvg::FontdbResolver::new(move || fontdb)),
+        font_resolver: &font_resolver,
         font_family: "Noto Sans".to_string(),
         ..usvg::Options::default()
     };

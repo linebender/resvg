@@ -101,26 +101,6 @@ pub trait FontResolver: Send + Sync {
     fn load(&self, key: FontKey) -> Option<FontData>;
 }
 
-impl<T: FontResolver + ?Sized> FontResolver for &T {
-    fn select_font(&self, font: &Font) -> Option<FontKey> {
-        (**self).select_font(font)
-    }
-
-    fn select_fallback(
-        &self,
-        c: char,
-        font: &Font,
-        base: FontKey,
-        used: &[FontKey],
-    ) -> Option<FontKey> {
-        (**self).select_fallback(c, font, base, used)
-    }
-
-    fn load(&self, key: FontKey) -> Option<FontData> {
-        (**self).load(key)
-    }
-}
-
 impl std::fmt::Debug for dyn FontResolver + '_ {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("FontResolver { .. }")

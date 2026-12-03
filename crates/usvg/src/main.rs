@@ -5,7 +5,6 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process;
-use std::sync::Arc;
 
 use pico_args::Arguments;
 
@@ -434,7 +433,7 @@ fn process(args: Args) -> Result<(), String> {
         default_size: usvg::Size::from_wh(args.default_width as f32, args.default_height as f32)
             .unwrap(),
         image_href_resolver: usvg::ImageHrefResolver::default(),
-        font_resolver: Arc::new(font_resolver),
+        font_resolver: &font_resolver,
         max_depth: usvg::DEFAULT_MAX_DEPTH,
         style_sheet,
     };

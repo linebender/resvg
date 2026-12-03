@@ -115,6 +115,8 @@ pub struct resvg_options {
     options: usvg::Options<'static>,
     #[cfg(feature = "text")]
     fontdb: std::sync::Arc<usvg::fontdb::Database>,
+    #[cfg(feature = "text")]
+    font_resolver: usvg::FontdbResolver,
 }
 
 /// @brief Creates a new #resvg_options object.
@@ -126,23 +128,35 @@ pub extern "C" fn resvg_options_create() -> *mut resvg_options {
         options: usvg::Options::default(),
         #[cfg(feature = "text")]
         fontdb: Default::default(),
+        #[cfg(feature = "text")]
+        font_resolver: Default::default(),
     }))
 }
 
-#[cfg(feature = "text")]
-static EMPTY_FONT_RESOLVER: std::sync::LazyLock<std::sync::Arc<usvg::FontdbResolver>> =
-    std::sync::LazyLock::new(Default::default);
-
-#[cfg(feature = "text")]
 impl resvg_options {
+    fn usvg_options(&self) -> usvg::Options<'_> {
+        let opt = &self.options;
+        usvg::Options {
+            resources_dir: opt.resources_dir.clone(),
+            font_family: opt.font_family.clone(),
+            languages: opt.languages.clone(),
+            image_href_resolver: usvg::ImageHrefResolver::default(),
+            #[cfg(feature = "text")]
+            font_resolver: &self.font_resolver,
+            style_sheet: opt.style_sheet.clone(),
+            ..*opt
+        }
+    }
+
+    #[cfg(feature = "text")]
     fn modify_fontdb<T>(&mut self, f: impl FnOnce(&mut usvg::fontdb::Database) -> T) -> T {
         use std::sync::Arc;
 
         // Release the resolver's reference first, so that the database isn't cloned.
-        self.options.font_resolver = EMPTY_FONT_RESOLVER.clone();
+        self.font_resolver = Default::default();
         let result = f(Arc::make_mut(&mut self.fontdb));
         let fontdb = self.fontdb.clone();
-        self.options.font_resolver = Arc::new(usvg::FontdbResolver::new(move || fontdb));
+        self.font_resolver = usvg::FontdbResolver::new(move || fontdb);
         result
     }
 }
@@ -540,7 +554,7 @@ pub extern "C" fn resvg_parse_tree_from_file(
         Err(_) => return resvg_error::FILE_OPEN_FAILED as i32,
     };
 
-    let utree = usvg::Tree::from_data(&file_data, &raw_opt.options);
+    let utree = usvg::Tree::from_data(&file_data, &raw_opt.usvg_options());
 
     let utree = match utree {
         Ok(tree) => tree,
@@ -578,7 +592,7 @@ pub extern "C" fn resvg_parse_tree_from_data(
         &*opt
     };
 
-    let utree = usvg::Tree::from_data(data, &raw_opt.options);
+    let utree = usvg::Tree::from_data(data, &raw_opt.usvg_options());
 
     let utree = match utree {
         Ok(tree) => tree,

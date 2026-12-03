@@ -2,9 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 #[cfg(feature = "text")]
-use std::sync::Arc;
-
-#[cfg(feature = "text")]
 use crate::{Font, FontData, FontKey, FontResolver};
 use crate::{ImageHrefResolver, ImageRendering, ShapeRendering, Size, TextRendering};
 
@@ -25,9 +22,6 @@ impl FontResolver for NoFonts {
         None
     }
 }
-
-#[cfg(feature = "text")]
-static NO_FONTS: std::sync::LazyLock<Arc<NoFonts>> = std::sync::LazyLock::new(|| Arc::new(NoFonts));
 
 /// The default nesting limit when parsing.
 pub const DEFAULT_MAX_DEPTH: u32 = 1024;
@@ -109,7 +103,7 @@ pub struct Options<'a> {
     ///
     /// Default: a resolver without any fonts.
     #[cfg(feature = "text")]
-    pub font_resolver: Arc<dyn FontResolver + 'a>,
+    pub font_resolver: &'a dyn FontResolver,
     /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
     /// certain attributes.
     pub style_sheet: Option<String>,
@@ -134,7 +128,7 @@ impl Default for Options<'_> {
             default_size: Size::from_wh(100.0, 100.0).unwrap(),
             image_href_resolver: ImageHrefResolver::default(),
             #[cfg(feature = "text")]
-            font_resolver: NO_FONTS.clone(),
+            font_resolver: &NoFonts,
             style_sheet: None,
             max_depth: DEFAULT_MAX_DEPTH,
         }

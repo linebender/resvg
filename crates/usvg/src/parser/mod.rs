@@ -138,7 +138,7 @@ impl crate::Tree {
                 resolve_string: Box::new(|_, _| None),
             },
             #[cfg(feature = "text")]
-            font_resolver: opt.font_resolver.clone(),
+            font_resolver: opt.font_resolver,
             max_depth: opt.max_depth,
             ..Options::default()
         };

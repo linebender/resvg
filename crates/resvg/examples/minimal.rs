@@ -8,13 +8,14 @@ fn main() {
         return;
     }
 
+    let font_resolver = usvg::FontdbResolver::system();
     let tree = {
         let opt = usvg::Options {
             // Get file's absolute directory.
             resources_dir: std::fs::canonicalize(&args[1])
                 .ok()
                 .and_then(|p| p.parent().map(|p| p.to_path_buf())),
-            font_resolver: std::sync::Arc::new(usvg::FontdbResolver::system()),
+            font_resolver: &font_resolver,
             ..usvg::Options::default()
         };
 
