@@ -210,6 +210,11 @@ fn preserve_text_with_shape_inside() {
 }
 
 #[test]
+fn preserve_text_with_white_space() {
+    resave_with_text("preserve-text-with-white-space");
+}
+
+#[test]
 fn preserve_text_with_rotate() {
     resave_with_text("preserve-text-with-rotate");
 }

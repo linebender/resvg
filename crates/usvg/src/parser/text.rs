@@ -416,9 +416,18 @@ fn resolve_text_wrap(
         TextWrapArea::InlineSize(inline_size)
     };
 
+    // `pre` is treated like `pre-wrap`, since Inkscape writes it on wrapped text.
+    let white_space = match text_node.find_attribute::<&str>(AId::WhiteSpace) {
+        Some("nowrap") => WrapWhiteSpace::NoWrap,
+        Some("pre-line") => WrapWhiteSpace::PreLine,
+        Some("pre" | "pre-wrap" | "break-spaces") => WrapWhiteSpace::PreWrap,
+        _ => WrapWhiteSpace::Normal,
+    };
+
     Some(TextWrap {
         area,
         align: resolve_wrap_align(text_node),
+        white_space,
     })
 }
 

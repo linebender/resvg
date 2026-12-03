@@ -1,0 +1,11 @@
+<svg id="svg1" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"
+     font-family="Noto Sans" font-size="16">
+    <title>`white-space: nowrap`</title>
+
+    <path id="guide1" d="M 20 20 L 20 180" stroke="gray" stroke-width="0.5"/>
+    <path id="guide2" d="M 180 20 L 180 180" stroke="gray" stroke-width="0.5"/>
+    <text id="text1" x="20" y="40" inline-size="160" style="white-space:nowrap">Lorem ipsum dolor sit amet, consectetur.</text>
+
+    <!-- image frame -->
+    <rect id="frame" x="1" y="1" width="198" height="198" fill="none" stroke="black"/>
+</svg>

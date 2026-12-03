@@ -1471,6 +1471,17 @@ fn write_text_wrap(wrap: &TextWrap, text: &Text, opt: &WriteOptions, xml: &mut X
         }
     }
 
+    let white_space = match wrap.white_space {
+        WrapWhiteSpace::Normal => None,
+        WrapWhiteSpace::NoWrap => Some("nowrap"),
+        WrapWhiteSpace::PreLine => Some("pre-line"),
+        WrapWhiteSpace::PreWrap => Some("pre-wrap"),
+    };
+
+    if let Some(value) = white_space {
+        xml.write_svg_attribute(AId::WhiteSpace, value);
+    }
+
     let align = match wrap.align {
         WrapAlign::Left => "left",
         WrapAlign::Center => "center",

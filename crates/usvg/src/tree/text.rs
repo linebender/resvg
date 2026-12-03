@@ -678,6 +678,19 @@ pub enum TextWrapArea {
 pub struct TextWrap {
     pub(crate) area: TextWrapArea,
     pub(crate) align: WrapAlign,
+    pub(crate) white_space: WrapWhiteSpace,
+}
+
+/// The `white-space` property of wrapped text.
+///
+/// Spaces and line feeds are already processed by the parser,
+/// so it's used only to disable wrapping and by the writer.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum WrapWhiteSpace {
+    Normal,
+    NoWrap,
+    PreLine,
+    PreWrap,
 }
 
 impl TextWrap {

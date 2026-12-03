@@ -1,0 +1,7 @@
+<svg width="200" height="200" xmlns="http://www.w3.org/2000/svg">
+    <text xml:space="preserve" x="20" y="40" inline-size="160" white-space="pre-line" text-align="left"><tspan x="20" y="40"><tspan font-family="Noto Sans" font-size="16" fill="#000000" stroke="none">Lorem ipsum
+dolor sit amet.</tspan></tspan></text>
+    <text xml:space="preserve" x="20" y="100" inline-size="160" white-space="nowrap" text-align="left"><tspan x="20" y="100"><tspan font-family="Noto Sans" font-size="16" fill="#000000" stroke="none">Lorem ipsum dolor sit amet.</tspan></tspan></text>
+    <text xml:space="preserve" x="20" y="140" inline-size="160" white-space="pre-wrap" text-align="left"><tspan x="20" y="140"><tspan font-family="Noto Sans" font-size="16" fill="#000000" stroke="none">Lorem   ipsum
+  dolor sit amet.</tspan></tspan></text>
+</svg>

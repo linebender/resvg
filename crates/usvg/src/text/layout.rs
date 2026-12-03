@@ -13,6 +13,7 @@ use tiny_skia_path::{NonZeroRect, Transform};
 use unicode_script::UnicodeScript;
 
 use super::cache::{FontCache, FontInstance, with_optical_sizing};
+use crate::WrapWhiteSpace;
 use crate::tree::{BBox, IsValidLength};
 use crate::{
     AlignmentBaseline, ApproxZeroUlps, BaselineShift, DominantBaseline, Fill, FillRule, Font,
@@ -427,8 +428,8 @@ impl LineMetrics {
     }
 }
 
-/// A sequence of clusters that cannot be broken, followed by break spaces.
-#[derive(Debug)]
+/// A sequence of clusters between two line break opportunities.
+#[derive(Clone, Copy, Debug)]
 struct Word {
     start: usize,
     /// The index of the first trailing space.
@@ -436,6 +437,8 @@ struct Word {
     end: usize,
     width: f32,
     trimmed_width: f32,
+    /// The line must be broken after this word.
+    forced: bool,
 }
 
 /// A line of wrapped text.
@@ -459,34 +462,97 @@ fn is_break_space(c: char) -> bool {
     )
 }
 
-fn split_words(clusters: &[GlyphCluster]) -> Vec<Word> {
-    let mut words = Vec::new();
-    let mut i = 0;
-    while i < clusters.len() {
-        let start = i;
-        let mut width = 0.0;
-        while i < clusters.len() && !is_break_space(clusters[i].codepoint) {
-            width += clusters[i].advance;
-            i += 1;
-        }
+/// Splits clusters into words at the line break opportunities
+/// of the [Unicode line breaking algorithm](https://www.unicode.org/reports/tr14/).
+///
+/// When `allow_wrap` is false, only forced line breaks are used.
+fn split_words(clusters: &[GlyphCluster], text: &str, allow_wrap: bool) -> Vec<Word> {
+    use unicode_linebreak::BreakOpportunity;
 
-        let trim = i;
-        let trimmed_width = width;
-        while i < clusters.len() && is_break_space(clusters[i].codepoint) {
-            width += clusters[i].advance;
-            i += 1;
-        }
+    // Byte offsets of the characters before which a line can be broken.
+    let breaks: HashMap<usize, bool> = unicode_linebreak::linebreaks(text)
+        .filter(|(idx, _)| *idx < text.len())
+        .map(|(idx, op)| (idx, op == BreakOpportunity::Mandatory))
+        .filter(|(_, forced)| *forced || allow_wrap)
+        .collect();
+
+    let mut words = Vec::new();
+    let mut start = 0;
+    for i in 1..=clusters.len() {
+        let forced = match clusters.get(i) {
+            Some(cluster) => match breaks.get(&cluster.byte_idx.value()) {
+                Some(forced) => *forced,
+                None => continue,
+            },
+            None => false,
+        };
+
+        let trim = clusters[start..i]
+            .iter()
+            .rposition(|c| !is_break_space(c.codepoint))
+            .map_or(start, |p| start + p + 1);
 
         words.push(Word {
             start,
             trim,
             end: i,
-            width,
-            trimmed_width,
+            width: clusters[start..i].iter().map(|c| c.advance).sum(),
+            trimmed_width: clusters[start..trim].iter().map(|c| c.advance).sum(),
+            forced,
         });
+
+        start = i;
     }
 
     words
+}
+
+/// Breaks the word at `idx` between clusters when it is wider than `max_width`.
+///
+/// Like in Inkscape, a word that doesn't fit into an empty line is broken,
+/// instead of overflowing it. At least one cluster is kept on the line.
+fn break_long_word(words: &mut Vec<Word>, idx: usize, clusters: &[GlyphCluster], max_width: f32) {
+    let word = words[idx];
+    if word.trimmed_width <= max_width + FIT_EPSILON {
+        return;
+    }
+
+    let mut width = 0.0;
+    let mut end = word.start;
+    while end < word.trim {
+        let advance = clusters[end].advance;
+        if end > word.start && width + advance > max_width + FIT_EPSILON {
+            break;
+        }
+
+        width += advance;
+        end += 1;
+    }
+
+    if end >= word.trim {
+        return;
+    }
+
+    words[idx] = Word {
+        start: word.start,
+        trim: end,
+        end,
+        width,
+        trimmed_width: width,
+        forced: false,
+    };
+
+    words.insert(
+        idx + 1,
+        Word {
+            start: end,
+            trim: word.trim,
+            end: word.end,
+            width: word.width - width,
+            trimmed_width: word.trimmed_width - width,
+            forced: word.forced,
+        },
+    );
 }
 
 /// Resolves the line box contribution of a cluster using its span `line-height`.
@@ -536,17 +602,23 @@ fn fill_line(words: &[Word], max_width: f32) -> usize {
 
         width += word.width;
         count += 1;
+
+        if word.forced {
+            break;
+        }
     }
 
     count
 }
 
 fn break_inline_size(
-    words: &[Word],
+    words: &mut Vec<Word>,
+    clusters: &[GlyphCluster],
     metrics: &[LineMetrics],
     inline_size: f32,
     align: WrapAlign,
     (x, y): (f32, f32),
+    break_words: bool,
 ) -> Vec<WrappedLine> {
     let (left, right) = match align {
         WrapAlign::Left => (x, x + inline_size),
@@ -558,6 +630,9 @@ fn break_inline_size(
     let mut prev: Option<(f32, f32)> = None;
     let mut wi = 0;
     while wi < words.len() {
+        if break_words {
+            break_long_word(words, wi, clusters, right - left);
+        }
         let n = fill_line(&words[wi..], right - left);
         let m = words_metrics(&words[wi..wi + n], metrics);
         let baseline = match prev {
@@ -581,9 +656,11 @@ fn break_inline_size(
 }
 
 fn break_shapes(
-    words: &[Word],
+    words: &mut Vec<Word>,
+    clusters: &[GlyphCluster],
     metrics: &[LineMetrics],
     area: &super::wrap::WrapArea,
+    break_words: bool,
 ) -> Vec<WrappedLine> {
     let mut lines = Vec::new();
     let mut top = area.top();
@@ -623,8 +700,8 @@ fn break_shapes(
                 break Some(candidate);
             }
 
-            // The first word is wider than any available space.
-            // Keep the first position as an overflowing fallback and search further.
+            // The first word is wider than the available space.
+            // Keep the first position as a fallback and search for a wider space further.
             if fallback.is_none() {
                 fallback = Some(candidate);
             }
@@ -633,9 +710,23 @@ fn break_shapes(
         };
 
         // Lines that do not fit into the shape are not rendered.
-        let Some((t, left, right, n, m)) = placed else {
+        let Some((t, left, right, mut n, mut m)) = placed else {
             break;
         };
+
+        if words[wi].trimmed_width > right - left + FIT_EPSILON && break_words {
+            // A word that fits somewhere in the shape, but not in the space that is left,
+            // ends the text, as in Inkscape. A word that is wider than the shape itself
+            // is broken at the first position.
+            if words[wi].trimmed_width <= widest_interval(area, guess.height(), step) + FIT_EPSILON
+            {
+                break;
+            }
+
+            break_long_word(words, wi, clusters, right - left);
+            n = fill_line(&words[wi..], right - left);
+            m = words_metrics(&words[wi..wi + n], metrics);
+        }
 
         if t + m.height() > area.bottom() + FIT_EPSILON {
             break;
@@ -654,6 +745,21 @@ fn break_shapes(
     }
 
     lines
+}
+
+/// Returns the width of the widest interval available to a line box of `height` in the area.
+fn widest_interval(area: &super::wrap::WrapArea, height: f32, step: f32) -> f32 {
+    let mut widest = 0.0f32;
+    let mut t = area.top();
+    while t + height <= area.bottom() + FIT_EPSILON {
+        if let Some((l, r)) = area.line_interval(t, t + height) {
+            widest = widest.max(r - l);
+        }
+
+        t += step;
+    }
+
+    widest
 }
 
 /// Lays out SVG 2 auto-wrapped text (`inline-size` and `shape-inside`).
@@ -680,23 +786,35 @@ fn layout_wrapped(
     // Lines are filled in the logical order. Bidi reordering is not supported.
     clusters.sort_by_key(|c| c.byte_idx.value());
 
+    // Preserved new lines only break lines and are not rendered.
+    for cluster in &mut clusters {
+        if chunk.text[cluster.byte_idx.value()..].starts_with('\n') {
+            cluster.advance = 0.0;
+            cluster.width = 0.0;
+            cluster.visible = false;
+        }
+    }
+
     let metrics: Vec<LineMetrics> = clusters
         .iter()
         .map(|c| cluster_line_metrics(chunk, c))
         .collect();
-    let words = split_words(&clusters);
+    let allow_wrap = wrap.white_space != WrapWhiteSpace::NoWrap;
+    let mut words = split_words(&clusters, &chunk.text, allow_wrap);
 
     let lines = match &wrap.area {
         TextWrapArea::InlineSize(inline_size) => break_inline_size(
-            &words,
+            &mut words,
+            &clusters,
             &metrics,
             *inline_size,
             wrap.align,
             (chunk.x.unwrap_or(0.0), chunk.y.unwrap_or(0.0)),
+            allow_wrap,
         ),
         TextWrapArea::Shapes(shapes) => {
             let area = super::wrap::WrapArea::new(shapes)?;
-            break_shapes(&words, &metrics, &area)
+            break_shapes(&mut words, &clusters, &metrics, &area, allow_wrap)
         }
     };
 
@@ -1718,8 +1836,9 @@ pub(crate) fn shape_text(
     'outer: loop {
         let mut missing = None;
         for glyph in &glyphs {
-            if glyph.is_missing() {
-                missing = Some(glyph.byte_idx.char_from(text));
+            let c = glyph.byte_idx.char_from(text);
+            if glyph.is_missing() && !c.is_control() {
+                missing = Some(c);
                 break;
             }
         }
@@ -1774,8 +1893,8 @@ pub(crate) fn shape_text(
 
     // Warn about missing glyphs.
     for glyph in &glyphs {
-        if glyph.is_missing() {
-            let c = glyph.byte_idx.char_from(text);
+        let c = glyph.byte_idx.char_from(text);
+        if glyph.is_missing() && !c.is_control() {
             // TODO: print a full grapheme
             log::warn!(
                 "No fonts with a {}/U+{:X} character were found.",
@@ -1807,9 +1926,16 @@ fn shape_text_with_font(
         ..
     } = fonts.load(font.id)?.instance(variations);
 
+    // Wrapped text can have several paragraphs, separated by preserved new lines.
     let bidi_info = unicode_bidi::BidiInfo::new(text, Some(unicode_bidi::Level::ltr()));
-    let paragraph = &bidi_info.paragraphs[0];
-    let line = paragraph.range.clone();
+    let mut runs = Vec::new();
+    for paragraph in &bidi_info.paragraphs {
+        let (levels, para_runs) = bidi_info.visual_runs(paragraph, paragraph.range.clone());
+        for run in para_runs {
+            let ltr = levels[run.start].is_ltr();
+            runs.push((run, ltr));
+        }
+    }
 
     let mut glyphs = Vec::new();
 
@@ -1823,14 +1949,12 @@ fn shape_text_with_font(
         features.push(Feature::new(Tag::new(b"kern"), 0, ..));
     }
 
-    let (levels, runs) = bidi_info.visual_runs(paragraph, line);
-    for run in runs.iter() {
+    for (run, ltr) in runs {
         let sub_text = &text[run.clone()];
         if sub_text.is_empty() {
             continue;
         }
 
-        let ltr = levels[run.start].is_ltr();
         let direction = if ltr {
             harfrust::Direction::LeftToRight
         } else {
