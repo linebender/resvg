@@ -102,9 +102,30 @@ pub(crate) fn convert(
     cache: &mut converter::Cache,
     parent: &mut Group,
 ) {
-    let pos_list = resolve_positions_list(text_node, state);
-    let rotate_list = resolve_rotate_list(text_node);
+    let mut pos_list = resolve_positions_list(text_node, state);
+    let mut rotate_list = resolve_rotate_list(text_node);
     let writing_mode = convert_writing_mode(text_node);
+
+    let wrap = resolve_text_wrap(text_node, writing_mode, state, cache);
+    if let Some(ref wrap) = wrap {
+        // Auto-wrapped text is positioned by the line breaking algorithm,
+        // so per-character positions and rotations are ignored.
+        // Only the `text` element's own position defines the start of an `inline-size` area.
+        pos_list.fill(CharacterPosition {
+            x: None,
+            y: None,
+            dx: None,
+            dy: None,
+        });
+        rotate_list.fill(0.0);
+
+        if let (TextWrapArea::InlineSize(_), Some(first)) = (&wrap.area, pos_list.first_mut()) {
+            let x = super::units::convert_list(text_node, AId::X, state);
+            let y = super::units::convert_list(text_node, AId::Y, state);
+            first.x = Some(x.and_then(|v| v.first().copied()).unwrap_or(0.0));
+            first.y = Some(y.and_then(|v| v.first().copied()).unwrap_or(0.0));
+        }
+    }
 
     let chunks = collect_text_chunks(text_node, &pos_list, state, cache);
 
@@ -129,6 +150,7 @@ pub(crate) fn convert(
         rotate: rotate_list,
         writing_mode,
         chunks,
+        wrap,
         abs_transform: parent.abs_transform,
         // All fields below will be reset by `text_to_paths`.
         bounding_box: dummy,
@@ -300,6 +322,7 @@ fn collect_text_chunks_impl(
             word_spacing: parent.resolve_length(AId::WordSpacing, state, 0.0),
             text_length,
             length_adjust: parent.find_attribute(AId::LengthAdjust).unwrap_or_default(),
+            line_height: convert_line_height(parent, state),
         };
 
         let mut is_new_span = true;
@@ -358,6 +381,219 @@ fn collect_text_chunks_impl(
             iter_state.chars_count += 1;
             iter_state.chunk_bytes_count += char_len;
         }
+    }
+}
+
+/// Resolves SVG 2 auto-wrapping: `shape-inside` and `inline-size`.
+///
+/// `shape-inside` takes precedence over `inline-size`.
+/// Only horizontal text without `textPath` can be wrapped.
+fn resolve_text_wrap(
+    text_node: SvgNode,
+    writing_mode: WritingMode,
+    state: &converter::State,
+    cache: &mut converter::Cache,
+) -> Option<TextWrap> {
+    if writing_mode != WritingMode::LeftToRight {
+        return None;
+    }
+
+    if text_node
+        .descendants()
+        .any(|n| n.tag_name() == Some(EId::TextPath))
+    {
+        return None;
+    }
+
+    let area = if let Some(shapes) = resolve_wrap_shapes(text_node, state, cache) {
+        TextWrapArea::Shapes(shapes)
+    } else {
+        let inline_size = text_node.convert_user_length(AId::InlineSize, state, Length::zero());
+        if !(inline_size.is_finite() && inline_size > 0.0) {
+            return None;
+        }
+
+        TextWrapArea::InlineSize(inline_size)
+    };
+
+    Some(TextWrap {
+        area,
+        align: resolve_wrap_align(text_node),
+    })
+}
+
+fn resolve_wrap_shapes(
+    text_node: SvgNode,
+    state: &converter::State,
+    cache: &mut converter::Cache,
+) -> Option<WrapShapes> {
+    let inside = resolve_wrap_shape_list(text_node, AId::ShapeInside, state, cache);
+    if inside.is_empty() {
+        return None;
+    }
+
+    let subtract = resolve_wrap_shape_list(text_node, AId::ShapeSubtract, state, cache);
+
+    let padding = text_node.convert_user_length(AId::ShapePadding, state, Length::zero());
+    let margin = text_node.convert_user_length(AId::ShapeMargin, state, Length::zero());
+
+    Some(WrapShapes {
+        inside,
+        subtract,
+        padding: if padding.is_finite() {
+            padding.max(0.0)
+        } else {
+            0.0
+        },
+        margin: if margin.is_finite() {
+            margin.max(0.0)
+        } else {
+            0.0
+        },
+    })
+}
+
+/// Parses a list of `url(#id)` references to shapes.
+///
+/// CSS basic shapes like `circle()` are not supported and are ignored.
+fn resolve_wrap_shape_list(
+    text_node: SvgNode,
+    aid: AId,
+    state: &converter::State,
+    cache: &mut converter::Cache,
+) -> Vec<Arc<WrapShape>> {
+    let mut shapes = Vec::new();
+    let Some(value) = text_node.attribute::<&str>(aid) else {
+        return shapes;
+    };
+
+    let mut rest = value;
+    while let Some(start) = rest.find("url(") {
+        rest = &rest[start + 4..];
+        let Some(end) = rest.find(')') else {
+            break;
+        };
+
+        let link = rest[..end].trim().trim_matches(|c| c == '"' || c == '\'');
+        rest = &rest[end + 1..];
+
+        let Some(id) = link.strip_prefix('#') else {
+            continue;
+        };
+
+        let Some(node) = text_node.document().element_by_id(id) else {
+            log::warn!("'{}' references a missing element '{}'.", aid, id);
+            continue;
+        };
+
+        let Some(path) = shapes::convert(node, state) else {
+            log::warn!("'{}' references an unsupported element '{}'.", aid, id);
+            continue;
+        };
+
+        let transform = node.resolve_transform(AId::Transform, state);
+        let path = if transform.is_identity() {
+            path
+        } else {
+            match path.as_ref().clone().transform(transform) {
+                Some(v) => Arc::new(v),
+                None => continue,
+            }
+        };
+
+        let id = NonEmptyString::new(id.to_string()).unwrap_or_else(|| cache.gen_text_path_id());
+        shapes.push(Arc::new(WrapShape { id, path }));
+    }
+
+    shapes
+}
+
+/// Resolves the lines alignment of a wrapped text.
+///
+/// `text-align` is used when set (this is what Inkscape writes),
+/// otherwise `text-anchor`. `direction: rtl` flips `start` and `end`.
+fn resolve_wrap_align(text_node: SvgNode) -> WrapAlign {
+    #[derive(PartialEq)]
+    enum Align {
+        Start,
+        Center,
+        End,
+        Left,
+        Right,
+    }
+
+    let align = match text_node.find_attribute::<&str>(AId::TextAlign) {
+        Some("center") => Some(Align::Center),
+        Some("end") => Some(Align::End),
+        Some("left") => Some(Align::Left),
+        Some("right") => Some(Align::Right),
+        // `justify` is not supported and falls back to `start`.
+        Some("start" | "justify") => Some(Align::Start),
+        _ => None,
+    };
+
+    let align = align.unwrap_or_else(|| {
+        match text_node
+            .find_attribute(AId::TextAnchor)
+            .unwrap_or_default()
+        {
+            TextAnchor::Start => Align::Start,
+            TextAnchor::Middle => Align::Center,
+            TextAnchor::End => Align::End,
+        }
+    });
+
+    let rtl = text_node.find_attribute::<&str>(AId::Direction) == Some("rtl");
+    match align {
+        Align::Center => WrapAlign::Center,
+        Align::Left => WrapAlign::Left,
+        Align::Right => WrapAlign::Right,
+        Align::Start if rtl => WrapAlign::Right,
+        Align::Start => WrapAlign::Left,
+        Align::End if rtl => WrapAlign::Left,
+        Align::End => WrapAlign::Right,
+    }
+}
+
+/// Resolves the `line-height` property.
+///
+/// Numbers are inherited as is. Lengths and percentages are resolved
+/// on the element they are set on, like CSS computed values.
+fn convert_line_height(node: SvgNode, state: &converter::State) -> LineHeight {
+    let Some(n) = node.ancestors().find(|n| n.has_attribute(AId::LineHeight)) else {
+        return LineHeight::Normal;
+    };
+
+    let value = n
+        .attribute::<&str>(AId::LineHeight)
+        .unwrap_or("normal")
+        .trim();
+    if value == "normal" {
+        return LineHeight::Normal;
+    }
+
+    let Ok(length) = value.parse::<Length>() else {
+        return LineHeight::Normal;
+    };
+
+    let resolved = match length.unit {
+        LengthUnit::None => LineHeight::Number(length.number as f32),
+        LengthUnit::Percent => LineHeight::Length(
+            super::units::resolve_font_size(n, state) * length.number as f32 / 100.0,
+        ),
+        _ => LineHeight::Length(super::units::convert_user_length(
+            length,
+            n,
+            AId::LineHeight,
+            state,
+        )),
+    };
+
+    match resolved {
+        LineHeight::Number(v) | LineHeight::Length(v) if !v.is_finite() || v < 0.0 => {
+            LineHeight::Normal
+        }
+        v => v,
     }
 }
 

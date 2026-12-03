@@ -769,8 +769,10 @@ impl AId {
                 | AId::GlyphOrientationHorizontal
                 | AId::GlyphOrientationVertical
                 | AId::ImageRendering
+                | AId::InlineSize
                 | AId::Isolation // technically not presentation
                 | AId::LetterSpacing
+                | AId::LineHeight
                 | AId::LightingColor
                 | AId::MarkerEnd
                 | AId::MarkerMid
@@ -781,7 +783,11 @@ impl AId {
                 | AId::Opacity
                 | AId::Overflow
                 | AId::PaintOrder
+                | AId::ShapeInside
+                | AId::ShapeMargin
+                | AId::ShapePadding
                 | AId::ShapeRendering
+                | AId::ShapeSubtract
                 | AId::StopColor
                 | AId::StopOpacity
                 | AId::Stroke
@@ -792,6 +798,8 @@ impl AId {
                 | AId::StrokeMiterlimit
                 | AId::StrokeOpacity
                 | AId::StrokeWidth
+                | AId::TextAlign
+                | AId::TextAlignLast
                 | AId::TextAnchor
                 | AId::TextDecoration
                 | AId::TextOverflow
@@ -883,9 +891,14 @@ fn is_non_inheritable(id: AId) -> bool {
             | AId::Filter
             | AId::FloodColor
             | AId::FloodOpacity
+            | AId::InlineSize
             | AId::Mask
             | AId::Opacity
             | AId::Overflow
+            | AId::ShapeInside
+            | AId::ShapeMargin
+            | AId::ShapePadding
+            | AId::ShapeSubtract
             | AId::LightingColor
             | AId::StopColor
             | AId::StopOpacity

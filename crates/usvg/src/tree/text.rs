@@ -354,9 +354,17 @@ pub struct TextSpan {
     pub(crate) word_spacing: f32,
     pub(crate) text_length: Option<f32>,
     pub(crate) length_adjust: LengthAdjust,
+    pub(crate) line_height: LineHeight,
 }
 
 impl TextSpan {
+    /// A line height.
+    ///
+    /// `line-height` in CSS. Used only by auto-wrapped text.
+    pub fn line_height(&self) -> LineHeight {
+        self.line_height
+    }
+
     /// A span start in bytes.
     ///
     /// Offset is relative to the parent text chunk and not the parent text element.
@@ -568,6 +576,122 @@ impl TextChunk {
     }
 }
 
+/// A `line-height` value.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum LineHeight {
+    /// `normal`. Resolved using the font metrics.
+    #[default]
+    Normal,
+    /// A multiplier of the font size.
+    Number(f32),
+    /// An absolute value in user units.
+    Length(f32),
+}
+
+/// Inline text alignment inside a wrapped text area.
+///
+/// `text-align` (or `text-anchor` as a fallback) in SVG 2,
+/// already resolved to a physical side using `direction`.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum WrapAlign {
+    Left,
+    Center,
+    Right,
+}
+
+/// Shapes that define an auto-wrapping text area.
+///
+/// `shape-inside` in SVG 2.
+#[derive(Clone, Debug)]
+pub struct WrapShapes {
+    pub(crate) inside: Vec<Arc<WrapShape>>,
+    pub(crate) subtract: Vec<Arc<WrapShape>>,
+    pub(crate) padding: f32,
+    pub(crate) margin: f32,
+}
+
+impl WrapShapes {
+    /// Shapes that define the wrapping area.
+    ///
+    /// `shape-inside` in SVG 2.
+    pub fn inside(&self) -> &[Arc<WrapShape>] {
+        &self.inside
+    }
+
+    /// Shapes that are excluded from the wrapping area.
+    ///
+    /// `shape-subtract` in SVG 2.
+    pub fn subtract(&self) -> &[Arc<WrapShape>] {
+        &self.subtract
+    }
+
+    /// An inset applied to the `shape-inside` shapes.
+    ///
+    /// `shape-padding` in SVG 2.
+    pub fn padding(&self) -> f32 {
+        self.padding
+    }
+
+    /// An outset applied to the `shape-subtract` shapes.
+    ///
+    /// `shape-margin` in SVG 2.
+    pub fn margin(&self) -> f32 {
+        self.margin
+    }
+}
+
+/// A shape used by [`WrapShapes`].
+#[derive(Debug)]
+pub struct WrapShape {
+    pub(crate) id: NonEmptyString,
+    pub(crate) path: Arc<tiny_skia_path::Path>,
+}
+
+impl WrapShape {
+    /// Element's ID.
+    ///
+    /// Taken from the SVG itself or generated, because the writer references shapes by ID.
+    pub fn id(&self) -> &str {
+        self.id.get()
+    }
+
+    /// The shape outline in the `text` element's user space.
+    pub fn path(&self) -> &tiny_skia_path::Path {
+        &self.path
+    }
+}
+
+/// An auto-wrapping text area.
+#[derive(Clone, Debug)]
+pub enum TextWrapArea {
+    /// `inline-size` in SVG 2.
+    ///
+    /// Lines start at the `text` element position and are aligned using `text-anchor`.
+    InlineSize(f32),
+    /// `shape-inside` in SVG 2.
+    Shapes(WrapShapes),
+}
+
+/// SVG 2 auto-wrapped text.
+#[derive(Clone, Debug)]
+pub struct TextWrap {
+    pub(crate) area: TextWrapArea,
+    pub(crate) align: WrapAlign,
+}
+
+impl TextWrap {
+    /// A wrapping area.
+    pub fn area(&self) -> &TextWrapArea {
+        &self.area
+    }
+
+    /// Lines alignment.
+    pub fn align(&self) -> WrapAlign {
+        self.align
+    }
+}
+
 /// A writing mode.
 #[allow(missing_docs)]
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -588,6 +712,7 @@ pub struct Text {
     pub(crate) rotate: Vec<f32>,
     pub(crate) writing_mode: WritingMode,
     pub(crate) chunks: Vec<TextChunk>,
+    pub(crate) wrap: Option<TextWrap>,
     pub(crate) abs_transform: Transform,
     pub(crate) bounding_box: Rect,
     pub(crate) abs_bounding_box: Rect,
@@ -644,6 +769,13 @@ impl Text {
     /// A list of text chunks.
     pub fn chunks(&self) -> &[TextChunk] {
         &self.chunks
+    }
+
+    /// SVG 2 auto-wrapping (`inline-size` or `shape-inside`).
+    ///
+    /// When set, the text has a single chunk that is broken into lines during layout.
+    pub fn wrap(&self) -> Option<&TextWrap> {
+        self.wrap.as_ref()
     }
 
     /// Element's absolute transform.

@@ -10,6 +10,7 @@ use crate::{Cache, Font, FontStretch, FontStyle, Text};
 
 pub(crate) mod cache;
 pub(crate) mod flatten;
+mod wrap;
 
 mod colr;
 /// Provides access to the layout of a text node.

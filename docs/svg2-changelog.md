@@ -136,12 +136,12 @@ Basically everything from [CSS Text Module Level 3](https://www.w3.org/TR/css-te
 - [ ] A [`text-underline-position`](https://www.w3.org/TR/css-text-decor-3/#propdef-text-underline-position) property.
 - [ ] A [`text-decoration-fill`](https://www.w3.org/TR/SVG2/text.html#TextDecorationFillStroke) property.
 - [ ] A [`text-decoration-stroke`](https://www.w3.org/TR/SVG2/text.html#TextDecorationFillStroke) property.
-- [ ] A [`inline-size`](https://www.w3.org/TR/SVG2/text.html#InlineSize) property.
-- [ ] A [`shape-inside`](https://www.w3.org/TR/SVG2/text.html#TextShapeInside) property.
-- [ ] A [`shape-subtract`](https://www.w3.org/TR/SVG2/text.html#TextShapeSubtract) property.
+- [x] A [`inline-size`](https://www.w3.org/TR/SVG2/text.html#InlineSize) property.
+- [x] A [`shape-inside`](https://www.w3.org/TR/SVG2/text.html#TextShapeInside) property.
+- [x] A [`shape-subtract`](https://www.w3.org/TR/SVG2/text.html#TextShapeSubtract) property.
 - [ ] A [`shape-image-threshold`](https://www.w3.org/TR/SVG2/text.html#TextShapeImageThreshold) property.
-- [ ] A [`shape-margin`](https://www.w3.org/TR/SVG2/text.html#TextShapeMargin) property.
-- [ ] A [`shape-padding`](https://www.w3.org/TR/SVG2/text.html#TextShapePadding) property.
+- [x] A [`shape-margin`](https://www.w3.org/TR/SVG2/text.html#TextShapeMargin) property.
+- [x] A [`shape-padding`](https://www.w3.org/TR/SVG2/text.html#TextShapePadding) property.
 - [ ] New variants to [`font-variant`](https://drafts.csswg.org/css-fonts-3/#font-variant-prop) property. Previously it allowed only `small-caps`.
 - [x] A `font-variant-css21` value to [`font`](https://www.w3.org/TR/css-fonts-3/#propdef-font) property.
 
