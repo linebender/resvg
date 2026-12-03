@@ -69,7 +69,6 @@ impl FontCache {
             .as_mut()
     }
 
-    /// Returns a font that was already loaded with [`FontCache::load`].
     pub(crate) fn get(&mut self, key: FontKey) -> Option<&mut LoadedFont> {
         self.loaded.get_mut(&key)?.as_mut()
     }

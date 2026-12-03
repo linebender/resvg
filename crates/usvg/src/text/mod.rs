@@ -79,16 +79,24 @@ impl std::fmt::Debug for FontData {
     }
 }
 
-/// Selects and loads the fonts used by `<text>` elements. Fonts are only
-/// requested when text needs them.
+/// Selects and loads the fonts used by `<text>` elements.
+///
+/// Fonts are only requested once text needs them, so a resolver can defer
+/// expensive work like loading system fonts until then.
 pub trait FontResolver: Send + Sync {
     /// Selects the face to use for a font specification.
+    ///
+    /// If this returns `None`, text using `font` is not rendered.
     fn select_font(&self, font: &Font) -> Option<FontKey>;
 
-    /// Selects a face to fall back to for `c`.
+    /// Selects a face to fall back to for `c`, which none of the faces in
+    /// `used` supports.
     ///
     /// `base` is the face selected for `font`, and `used` lists the faces
-    /// already tried, starting with `base`.
+    /// already tried, starting with `base`. The returned face should support
+    /// `c` and match the style of `base` as closely as possible. Returning
+    /// `None` or a face from `used` ends the fallback for the remaining
+    /// characters.
     fn select_fallback(
         &self,
         c: char,
@@ -98,6 +106,8 @@ pub trait FontResolver: Send + Sync {
     ) -> Option<FontKey>;
 
     /// Returns the data of a face returned by one of the selection methods.
+    ///
+    /// This is called at most once per face. If this returns `None`, the face is not used.
     fn load(&self, key: FontKey) -> Option<FontData>;
 }
 

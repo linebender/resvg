@@ -98,22 +98,10 @@ impl FontResolver for FontdbResolver {
             style: font.style.into(),
         };
 
-        let key = state
+        state
             .db
             .query(&query)
-            .and_then(|id| state.keys.get(&id).copied());
-        if key.is_none() {
-            log::warn!(
-                "No match for '{}' font-family.",
-                font.families
-                    .iter()
-                    .map(|f| f.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-        }
-
-        key
+            .and_then(|id| state.keys.get(&id).copied())
     }
 
     fn select_fallback(
@@ -126,15 +114,11 @@ impl FontResolver for FontdbResolver {
         let state = &*self.state;
         let base_face = state.db.face(state.id(base)?)?;
 
-        for (i, &id) in state.ids.iter().enumerate() {
+        for (i, face) in state.db.faces().enumerate() {
             let key = FontKey::new(i as u64);
             if used.contains(&key) {
                 continue;
             }
-
-            let Some(face) = state.db.face(id) else {
-                continue;
-            };
 
             if base_face.style != face.style
                 && base_face.weight != face.weight

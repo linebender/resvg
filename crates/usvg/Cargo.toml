@@ -56,9 +56,9 @@ svgz = ["flate2"]
 text = ["harfrust", "skrifa", "unicode-bidi", "unicode-script", "unicode-vo", "writer"]
 # Enables `FontdbResolver`, a font resolver based on `fontdb`.
 fontdb = ["text", "dep:fontdb"]
-# Enables system fonts loading (only for `fontdb`).
-system-fonts = ["fontdb?/fs", "fontdb?/fontconfig"]
-# Enables font files memmaping for faster loading (only for `fontdb`).
-memmap-fonts = ["fontdb?/memmap"]
+# Enables `fontdb` with system fonts loading.
+system-fonts = ["fontdb", "fontdb/fs", "fontdb/fontconfig"]
+# Enables `fontdb` with font files memmaping for faster loading.
+memmap-fonts = ["fontdb", "fontdb/memmap"]
 # Enables converting trees back to SVG.
 writer = ["xmlwriter", "base64"]

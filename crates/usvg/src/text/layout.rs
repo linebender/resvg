@@ -185,10 +185,20 @@ pub(crate) fn layout_text(
     for chunk in &text_node.chunks {
         for span in &chunk.spans {
             if !fonts.resolved.contains_key(&span.font) {
-                if let Some(font) = resolver
-                    .select_font(&span.font)
-                    .and_then(|key| resolve_font(key, &span.font.variations, resolver, fonts))
-                {
+                let Some(key) = resolver.select_font(&span.font) else {
+                    log::warn!(
+                        "No match for '{}' font-family.",
+                        span.font
+                            .families
+                            .iter()
+                            .map(|f| f.to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                    continue;
+                };
+
+                if let Some(font) = resolve_font(key, &span.font.variations, resolver, fonts) {
                     fonts.resolved.insert(span.font.clone(), Arc::new(font));
                 }
             }

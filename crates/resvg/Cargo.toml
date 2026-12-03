@@ -39,9 +39,9 @@ svgz = ["usvg/svgz"]
 text = ["usvg/text"]
 # Enables `FontdbResolver`, a font resolver based on `fontdb`.
 fontdb = ["usvg/fontdb"]
-# Enables system fonts loading (only for `fontdb`).
+# Enables `fontdb` with system fonts loading.
 system-fonts = ["usvg/system-fonts"]
-# Enables font files memmaping for faster loading (only for `fontdb`).
+# Enables `fontdb` with font files memmaping for faster loading.
 memmap-fonts = ["usvg/memmap-fonts"]
 # Enables decoding and rendering of raster images.
 # When disabled, `image` elements with SVG data will still be rendered.

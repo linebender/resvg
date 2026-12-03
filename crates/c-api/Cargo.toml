@@ -23,10 +23,10 @@ svgz = ["resvg/svgz"]
 # enables SVG Text support
 # adds around 500KiB to your binary
 text = ["resvg/text", "resvg/fontdb"]
-# enables system fonts loading (only for `text`)
-system-fonts = ["resvg/system-fonts"]
-# enables font files memmaping for faster loading (only for `text`)
-memmap-fonts = ["resvg/memmap-fonts"]
+# enables `text` with system fonts loading
+system-fonts = ["text", "resvg/system-fonts"]
+# enables `text` with font files memmaping for faster loading
+memmap-fonts = ["text", "resvg/memmap-fonts"]
 raster-images = ["resvg/raster-images"]
 capi = []
 
