@@ -12,7 +12,12 @@ workspace = "../.."
 
 [[bin]]
 name = "resvg"
-required-features = ["svgz", "text", "fontdb", "system-fonts", "memmap-fonts"]
+required-features = ["svgz", "text", "system-fonts", "memmap-fonts"]
+
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
+required-features = ["svgz", "system-fonts", "raster-images"]
 
 [dependencies]
 filtra = "0.1.0"
@@ -31,18 +36,18 @@ once_cell = "1.21"
 png = "0.18.0"
 
 [features]
-default = ["svgz", "text", "fontdb", "system-fonts", "memmap-fonts", "raster-images"]
+default = ["svgz", "text", "system-fonts", "memmap-fonts", "raster-images"]
 # Enables SVGZ decoding
 svgz = ["usvg/svgz"]
 # Enables SVG Text support.
 # Adds around 400KiB to your binary.
 text = ["usvg/text"]
 # Enables `FontdbResolver`, a font resolver based on `fontdb`.
-fontdb = ["usvg/fontdb"]
+fontdb = ["text", "usvg/fontdb"]
 # Enables `fontdb` with system fonts loading.
-system-fonts = ["usvg/system-fonts"]
+system-fonts = ["fontdb", "usvg/system-fonts"]
 # Enables `fontdb` with font files memmaping for faster loading.
-memmap-fonts = ["usvg/memmap-fonts"]
+memmap-fonts = ["fontdb", "usvg/memmap-fonts"]
 # Enables decoding and rendering of raster images.
 # When disabled, `image` elements with SVG data will still be rendered.
 # Adds around 200KiB to your binary.

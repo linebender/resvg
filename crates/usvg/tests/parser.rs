@@ -607,6 +607,7 @@ fn no_text_nodes() {
     assert!(!tree.has_text_nodes());
 }
 
+#[cfg(feature = "system-fonts")]
 #[test]
 fn flattened_text_should_inherit_absolute_transform() {
     let svg = "

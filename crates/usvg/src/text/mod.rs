@@ -32,19 +32,7 @@ impl From<GlyphId> for skrifa::raw::types::GlyphId {
 /// Keys are chosen by the resolver. A key must refer to the same face for as
 /// long as the resolver is used.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct FontKey(u64);
-
-impl FontKey {
-    /// Creates a key.
-    pub const fn new(key: u64) -> Self {
-        Self(key)
-    }
-
-    /// Returns the value of the key.
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-}
+pub struct FontKey(pub u64);
 
 /// The data of a font face.
 #[derive(Clone)]
@@ -92,22 +80,16 @@ pub trait FontResolver: Send + Sync {
     /// Selects a face to fall back to for `c`, which none of the faces in
     /// `used` supports.
     ///
-    /// `base` is the face selected for `font`, and `used` lists the faces
-    /// already tried, starting with `base`. The returned face should support
-    /// `c` and match the style of `base` as closely as possible. Returning
-    /// `None` or a face from `used` ends the fallback for the remaining
-    /// characters.
-    fn select_fallback(
-        &self,
-        c: char,
-        font: &Font,
-        base: FontKey,
-        used: &[FontKey],
-    ) -> Option<FontKey>;
+    /// `used` lists the faces already tried, starting with the face selected
+    /// for `font`. The returned face should support `c` and match the style of
+    /// that first face as closely as possible. Returning `None` or a face from
+    /// `used` ends the fallback for the remaining characters.
+    fn select_fallback(&self, c: char, font: &Font, used: &[FontKey]) -> Option<FontKey>;
 
     /// Returns the data of a face returned by one of the selection methods.
     ///
-    /// This is called at most once per face. If this returns `None`, the face is not used.
+    /// This is called at most once per face for each parsed tree. If this
+    /// returns `None`, the face is not used.
     fn load(&self, key: FontKey) -> Option<FontData>;
 }
 

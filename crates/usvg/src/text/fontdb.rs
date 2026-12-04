@@ -27,13 +27,13 @@ impl FontdbState {
         let keys = ids
             .iter()
             .enumerate()
-            .map(|(i, id)| (*id, FontKey::new(i as u64)))
+            .map(|(i, id)| (*id, FontKey(i as u64)))
             .collect();
         Self { db, ids, keys }
     }
 
     fn id(&self, key: FontKey) -> Option<ID> {
-        self.ids.get(usize::try_from(key.get()).ok()?).copied()
+        self.ids.get(usize::try_from(key.0).ok()?).copied()
     }
 }
 
@@ -104,18 +104,12 @@ impl FontResolver for FontdbResolver {
             .and_then(|id| state.keys.get(&id).copied())
     }
 
-    fn select_fallback(
-        &self,
-        c: char,
-        _: &Font,
-        base: FontKey,
-        used: &[FontKey],
-    ) -> Option<FontKey> {
+    fn select_fallback(&self, c: char, _: &Font, used: &[FontKey]) -> Option<FontKey> {
         let state = &*self.state;
-        let base_face = state.db.face(state.id(base)?)?;
+        let base_face = state.db.face(state.id(*used.first()?)?)?;
 
         for (i, face) in state.db.faces().enumerate() {
-            let key = FontKey::new(i as u64);
+            let key = FontKey(i as u64);
             if used.contains(&key) {
                 continue;
             }

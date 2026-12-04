@@ -1351,7 +1351,7 @@ pub(crate) fn shape_text(
 
         if let Some(c) = missing {
             let fallback_font = match resolver
-                .select_fallback(c, span_font, font.key, &used_fonts)
+                .select_fallback(c, span_font, &used_fonts)
                 .filter(|key| !used_fonts.contains(key))
                 .and_then(|key| resolve_font(key, variations, resolver, fonts))
             {

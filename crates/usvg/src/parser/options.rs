@@ -14,7 +14,7 @@ impl FontResolver for NoFonts {
         None
     }
 
-    fn select_fallback(&self, _: char, _: &Font, _: FontKey, _: &[FontKey]) -> Option<FontKey> {
+    fn select_fallback(&self, _: char, _: &Font, _: &[FontKey]) -> Option<FontKey> {
         None
     }
 
