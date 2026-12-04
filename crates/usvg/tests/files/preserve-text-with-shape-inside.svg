@@ -1,0 +1,9 @@
+<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+        <rect id="shape" x="20" y="20" width="160" height="160" transform="translate(5 0)"/>
+        <circle id="hole" cx="150" cy="100" r="30"/>
+    </defs>
+    <text shape-inside="url(#shape)" shape-subtract="url(#hole)" shape-padding="10"
+          shape-margin="4" text-align="end" font-family="Noto Sans" font-size="16">Lorem ipsum dolor sit amet.</text>
+    <text shape-inside="url(#shape)" font-family="Noto Sans" font-size="16">Lorem</text>
+</svg>

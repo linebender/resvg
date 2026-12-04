@@ -1,0 +1,8 @@
+<svg width="200" height="200" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+        <path id="shape" fill="none" stroke="none" d="M 25 20 L 185 20 L 185 180 L 25 180 Z"/>
+        <path id="hole" fill="none" stroke="none" d="M 180 100 C 180 116.5685 166.5685 130 150 130 C 133.4315 130 120 116.5685 120 100 C 120 83.4315 133.4315 70 150 70 C 166.5685 70 180 83.4315 180 100 Z"/>
+    </defs>
+    <text xml:space="preserve" shape-inside="url(#shape)" shape-subtract="url(#hole)" shape-padding="10" shape-margin="4" text-align="right"><tspan><tspan font-family="Noto Sans" font-size="16" fill="#000000" stroke="none">Lorem ipsum dolor sit amet.</tspan></tspan></text>
+    <text xml:space="preserve" shape-inside="url(#shape)" text-align="left"><tspan><tspan font-family="Noto Sans" font-size="16" fill="#000000" stroke="none">Lorem</tspan></tspan></text>
+</svg>

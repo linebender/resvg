@@ -16,6 +16,16 @@ This changelog also contains important changes in dependencies.
 
 ### Added
 
+- SVG 2 auto-wrapped text: `inline-size`, `shape-inside`, `shape-subtract`, `shape-padding`
+  and `shape-margin`, with `line-height` and `text-align` for wrapped text.
+  `usvg::Text::wrap`, `usvg::TextWrap`, `usvg::TextWrapArea`, `usvg::WrapShapes`,
+  `usvg::WrapShape`, `usvg::WrapAlign`, `usvg::LineHeight` and `usvg::TextSpan::line_height`.
+  The writer keeps these attributes when `preserve_text` is set. (#443)
+- Wrapped text uses Unicode line breaking (UAX #14), so CJK text and hyphenated words wrap.
+  `white-space` (`normal`, `nowrap`, `pre`, `pre-line`, `pre-wrap`, `break-spaces`) is supported
+  in wrapped text: preserved new lines start new lines, and `nowrap` disables wrapping.
+  `pre` wraps like `pre-wrap`, as in Inkscape. A word wider than the wrap area is broken
+  between characters.
 - `color-interpolation` on gradients: `linearRGB` interpolates the stops in linear light.
   `usvg::BaseGradient::color_interpolation`. (#1229)
 - `color-interpolation` on masks: `linearRGB` computes the luminance of a luminance mask in linear light.

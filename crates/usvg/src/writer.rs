@@ -3,6 +3,7 @@
 
 use std::fmt::Display;
 use std::io::Write;
+use std::sync::Arc;
 
 use filtra_types::{
     ColorMatrix, CompositeOperator, Input, LightSource, Primitive, TransferFunction,
@@ -156,7 +157,8 @@ pub(crate) fn convert(tree: &Tree, opt: &WriteOptions) -> String {
         xml.write_attribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
     }
 
-    let has_text_paths = has_text_paths(&tree.root);
+    let has_text_paths =
+        has_text_paths(&tree.root) || (opt.preserve_text && has_wrap_shapes(&tree.root));
     if tree.has_defs_nodes() || has_text_paths {
         write_defs(tree, opt, &mut xml, has_text_paths);
     }
@@ -462,7 +464,8 @@ fn write_defs(tree: &Tree, opt: &WriteOptions, xml: &mut XmlWriter, write_text_p
     }
 
     if write_text_paths {
-        write_text_path_paths(&tree.root, opt, xml);
+        let mut written = std::collections::HashSet::new();
+        write_text_path_paths(&tree.root, opt, xml, &mut written);
     }
 
     write_filters(tree, opt, xml);
@@ -534,30 +537,82 @@ fn has_text_paths(parent: &Group) -> bool {
     false
 }
 
-/// Write the `path` elements for text paths.
-fn write_text_path_paths(parent: &Group, opt: &WriteOptions, xml: &mut XmlWriter) {
+/// Checks that the tree has texts wrapped inside shapes.
+fn has_wrap_shapes(parent: &Group) -> bool {
+    let mut found = false;
+    for node in &parent.children {
+        match node {
+            Node::Group(group) => found = has_wrap_shapes(group),
+            Node::Text(text) => {
+                found = matches!(
+                    text.wrap.as_ref().map(|w| &w.area),
+                    Some(TextWrapArea::Shapes(_))
+                );
+            }
+            _ => {}
+        }
+
+        node.subroots(|subroot| found = found || has_wrap_shapes(subroot));
+        if found {
+            return true;
+        }
+    }
+
+    false
+}
+
+/// Writes a `path` element with an ID, unless it was already written.
+fn write_def_path(
+    id: &str,
+    data: &Arc<tiny_skia_path::Path>,
+    opt: &WriteOptions,
+    xml: &mut XmlWriter,
+    written: &mut std::collections::HashSet<String>,
+) {
+    if !written.insert(id.to_string()) {
+        return;
+    }
+
+    let path = Path::new(
+        id.into(),
+        true,
+        None,
+        None,
+        PaintOrder::default(),
+        ShapeRendering::default(),
+        data.clone(),
+        Transform::default(),
+    );
+    write_path(&path, false, Transform::default(), None, opt, xml);
+}
+
+/// Write the `path` elements for text paths and text wrapping shapes.
+fn write_text_path_paths(
+    parent: &Group,
+    opt: &WriteOptions,
+    xml: &mut XmlWriter,
+    written: &mut std::collections::HashSet<String>,
+) {
     for node in &parent.children {
         if let Node::Group(group) = node {
-            write_text_path_paths(group, opt, xml);
+            write_text_path_paths(group, opt, xml, written);
         } else if let Node::Text(text) = node {
+            if let (true, Some(TextWrapArea::Shapes(shapes))) =
+                (opt.preserve_text, text.wrap.as_ref().map(|w| &w.area))
+            {
+                for shape in shapes.inside.iter().chain(shapes.subtract.iter()) {
+                    write_def_path(shape.id(), &shape.path, opt, xml, written);
+                }
+            }
+
             for chunk in &text.chunks {
                 if let TextFlow::Path(text_path) = &chunk.text_flow {
-                    let path = Path::new(
-                        text_path.id().into(),
-                        true,
-                        None,
-                        None,
-                        PaintOrder::default(),
-                        ShapeRendering::default(),
-                        text_path.path.clone(),
-                        Transform::default(),
-                    );
-                    write_path(&path, false, Transform::default(), None, opt, xml);
+                    write_def_path(text_path.id(), &text_path.path, opt, xml, written);
                 }
             }
         }
 
-        node.subroots(|subroot| write_text_path_paths(subroot, opt, xml));
+        node.subroots(|subroot| write_text_path_paths(subroot, opt, xml, written));
     }
 }
 
@@ -644,6 +699,10 @@ fn write_element(node: &Node, is_clip_path: bool, opt: &WriteOptions, xml: &mut 
 
                 if text.dy.iter().any(|dy| *dy != 0.0) {
                     xml.write_numbers(AId::Dy, &text.dy);
+                }
+
+                if let Some(wrap) = &text.wrap {
+                    write_text_wrap(wrap, text, opt, xml);
                 }
 
                 xml.set_preserve_whitespaces(true);
@@ -1370,6 +1429,67 @@ fn write_text_paint_order(order: PaintOrder, inherited: PaintOrder, xml: &mut Xm
     }
 }
 
+fn write_text_wrap(wrap: &TextWrap, text: &Text, opt: &WriteOptions, xml: &mut XmlWriter) {
+    let prefix = opt.id_prefix.as_deref().unwrap_or_default();
+    let urls = |shapes: &[Arc<WrapShape>]| {
+        shapes
+            .iter()
+            .map(|s| format!("url(#{}{})", prefix, s.id()))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    match &wrap.area {
+        TextWrapArea::InlineSize(size) => {
+            // The `inline-size` area starts at the `text` element position.
+            if let Some(chunk) = text.chunks.first() {
+                if let Some(x) = chunk.x {
+                    xml.write_svg_attribute(AId::X, &x);
+                }
+
+                if let Some(y) = chunk.y {
+                    xml.write_svg_attribute(AId::Y, &y);
+                }
+            }
+
+            xml.write_svg_attribute(AId::InlineSize, size);
+        }
+        TextWrapArea::Shapes(shapes) => {
+            xml.write_svg_attribute(AId::ShapeInside, &urls(&shapes.inside));
+
+            if !shapes.subtract.is_empty() {
+                xml.write_svg_attribute(AId::ShapeSubtract, &urls(&shapes.subtract));
+            }
+
+            if shapes.padding != 0.0 {
+                xml.write_svg_attribute(AId::ShapePadding, &shapes.padding);
+            }
+
+            if shapes.margin != 0.0 {
+                xml.write_svg_attribute(AId::ShapeMargin, &shapes.margin);
+            }
+        }
+    }
+
+    let white_space = match wrap.white_space {
+        WrapWhiteSpace::Normal => None,
+        WrapWhiteSpace::NoWrap => Some("nowrap"),
+        WrapWhiteSpace::PreLine => Some("pre-line"),
+        WrapWhiteSpace::PreWrap => Some("pre-wrap"),
+    };
+
+    if let Some(value) = white_space {
+        xml.write_svg_attribute(AId::WhiteSpace, value);
+    }
+
+    let align = match wrap.align {
+        WrapAlign::Left => "left",
+        WrapAlign::Center => "center",
+        WrapAlign::Right => "right",
+    };
+    xml.write_svg_attribute(AId::TextAlign, align);
+}
+
 fn write_span(
     is_clip_path: bool,
     opt: &WriteOptions,
@@ -1438,6 +1558,14 @@ fn write_span(
     }
 
     xml.write_svg_attribute(AId::FontSize, &span.font_size);
+
+    match span.line_height {
+        LineHeight::Normal => {}
+        LineHeight::Number(n) => xml.write_svg_attribute(AId::LineHeight, &n),
+        LineHeight::Length(v) => {
+            xml.write_attribute_fmt(AId::LineHeight.to_str(), format_args!("{}px", v))
+        }
+    }
 
     xml.write_visibility(span.visible);
 

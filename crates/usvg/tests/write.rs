@@ -200,6 +200,21 @@ fn preserve_text_with_dx_and_dy() {
 }
 
 #[test]
+fn preserve_text_with_inline_size() {
+    resave_with_text("preserve-text-with-inline-size");
+}
+
+#[test]
+fn preserve_text_with_shape_inside() {
+    resave_with_text("preserve-text-with-shape-inside");
+}
+
+#[test]
+fn preserve_text_with_white_space() {
+    resave_with_text("preserve-text-with-white-space");
+}
+
+#[test]
 fn preserve_text_with_rotate() {
     resave_with_text("preserve-text-with-rotate");
 }

@@ -13,12 +13,14 @@ use tiny_skia_path::{NonZeroRect, Transform};
 use unicode_script::UnicodeScript;
 
 use super::cache::{FontCache, FontInstance, with_optical_sizing};
+use crate::WrapWhiteSpace;
 use crate::tree::{BBox, IsValidLength};
 use crate::{
     AlignmentBaseline, ApproxZeroUlps, BaselineShift, DominantBaseline, Fill, FillRule, Font,
     FontResolver, GlyphId, LengthAdjust, PaintOrder, Path, ShapeRendering, Stroke, Text,
     TextAnchor, TextChunk, TextDecorationStyle, TextFlow, TextPath, TextSpan, WritingMode,
 };
+use crate::{LineHeight, TextWrap, TextWrapArea, WrapAlign};
 
 /// A glyph that has already been positioned correctly.
 ///
@@ -161,6 +163,7 @@ struct GlyphCluster {
     text_length_spacing: f32,
     ascent: f32,
     descent: f32,
+    line_gap: f32,
     has_relative_shift: bool,
     glyphs: Vec<PositionedGlyph>,
     transform: Transform,
@@ -193,6 +196,10 @@ pub(crate) fn layout_text(
                 }
             }
         }
+    }
+
+    if let Some(wrap) = &text_node.wrap {
+        return layout_wrapped(text_node, wrap, resolver, fonts);
     }
 
     let mut spans = Vec::with_capacity(text_node.chunks.iter().map(|c| c.spans.len()).sum());
@@ -233,122 +240,23 @@ pub(crate) fn layout_text(
             }
         }
 
-        for span in &chunk.spans {
-            let font = match fonts.resolved.get(&span.font) {
-                Some(v) => v,
-                None => continue,
-            };
-
-            let decoration_spans = collect_decoration_spans(span, &clusters);
-
-            let mut span_ts = text_ts;
-            span_ts = span_ts.pre_translate(x, y);
-            if let TextFlow::Linear = chunk.text_flow {
-                let shift = resolve_baseline(span, font, text_node.writing_mode);
-
-                // In case of a horizontal flow, shift transform and not clusters,
-                // because clusters can be rotated and an additional shift will lead
-                // to invalid results.
-                span_ts = span_ts.pre_translate(0.0, shift);
-            }
-
-            let mut underline = None;
-            let mut overline = None;
-            let mut line_through = None;
-
-            if let Some(decoration) = span.decoration.underline.clone() {
-                // TODO: No idea what offset should be used for top-to-bottom layout.
-                // There is
-                // https://www.w3.org/TR/css-text-decor-3/#text-underline-position-property
-                // but it doesn't go into details.
-                let offset = match text_node.writing_mode {
-                    WritingMode::LeftToRight => -font.underline_position(span.font_size.get()),
-                    WritingMode::TopToBottom => font.height(span.font_size.get()) / 2.0,
-                };
-
-                if let Some(path) =
-                    convert_decoration(offset, span, font, decoration, &decoration_spans, span_ts)
-                {
-                    bbox = bbox.expand(path.data.bounds());
-                    underline = Some(Box::new(path));
-                }
-            }
-
-            if let Some(decoration) = span.decoration.overline.clone() {
-                let offset = match text_node.writing_mode {
-                    WritingMode::LeftToRight => -font.ascent(span.font_size.get()),
-                    WritingMode::TopToBottom => -font.height(span.font_size.get()) / 2.0,
-                };
-
-                if let Some(path) =
-                    convert_decoration(offset, span, font, decoration, &decoration_spans, span_ts)
-                {
-                    bbox = bbox.expand(path.data.bounds());
-                    overline = Some(Box::new(path));
-                }
-            }
-
-            if let Some(decoration) = span.decoration.line_through.clone() {
-                let offset = match text_node.writing_mode {
-                    WritingMode::LeftToRight => -font.line_through_position(span.font_size.get()),
-                    WritingMode::TopToBottom => 0.0,
-                };
-
-                if let Some(path) =
-                    convert_decoration(offset, span, font, decoration, &decoration_spans, span_ts)
-                {
-                    bbox = bbox.expand(path.data.bounds());
-                    line_through = Some(Box::new(path));
-                }
-            }
-
-            let mut fill = span.fill.clone();
-            if let Some(ref mut fill) = fill {
-                // The `fill-rule` should be ignored.
-                // https://www.w3.org/TR/SVG2/text.html#TextRenderingOrder
-                //
-                // 'Since the fill-rule property does not apply to SVG text elements,
-                // the specific order of the subpaths within the equivalent path does not matter.'
-                fill.rule = FillRule::NonZero;
-            }
-
-            if let Some((span_fragments, span_bbox)) = convert_span(span, &clusters, span_ts) {
-                bbox = bbox.expand(span_bbox);
-
-                let positioned_glyphs = span_fragments
-                    .into_iter()
-                    .flat_map(|mut gc| {
-                        let cluster_ts = gc.transform();
-                        gc.glyphs.iter_mut().for_each(|pg| {
-                            pg.cluster_ts = cluster_ts;
-                            pg.span_ts = span_ts;
-                        });
-                        gc.glyphs
-                    })
-                    .collect();
-
-                spans.push(Span {
-                    fill,
-                    stroke: span.stroke.clone(),
-                    paint_order: span.paint_order,
-                    font_size: span.font_size,
-                    variations: span.font.variations.clone(),
-                    font_optical_sizing: span.font_optical_sizing,
-                    visible: span.visible,
-                    positioned_glyphs,
-                    underline,
-                    overline,
-                    line_through,
-                });
-            }
-        }
+        bbox = emit_spans(
+            text_node,
+            chunk,
+            &clusters,
+            (x, y),
+            text_ts,
+            &fonts.resolved,
+            &mut spans,
+            bbox,
+        );
 
         char_offset += chunk.text.chars().count();
 
-        if text_node.writing_mode == WritingMode::TopToBottom {
-            if let TextFlow::Linear = chunk.text_flow {
-                std::mem::swap(&mut curr_pos.0, &mut curr_pos.1);
-            }
+        if text_node.writing_mode == WritingMode::TopToBottom
+            && matches!(chunk.text_flow, TextFlow::Linear)
+        {
+            std::mem::swap(&mut curr_pos.0, &mut curr_pos.1);
         }
 
         last_x = x + curr_pos.0;
@@ -357,6 +265,603 @@ pub(crate) fn layout_text(
 
     let bbox = bbox.to_non_zero_rect()?;
 
+    Some((spans, bbox))
+}
+
+/// Converts positioned clusters of a chunk into spans.
+#[allow(clippy::too_many_arguments)]
+fn emit_spans(
+    text_node: &Text,
+    chunk: &TextChunk,
+    clusters: &[GlyphCluster],
+    (x, y): (f32, f32),
+    text_ts: Transform,
+    fonts: &HashMap<Font, Arc<ResolvedFont>>,
+    spans: &mut Vec<Span>,
+    mut bbox: BBox,
+) -> BBox {
+    for span in &chunk.spans {
+        let font = match fonts.get(&span.font) {
+            Some(v) => v,
+            None => continue,
+        };
+
+        let decoration_spans = collect_decoration_spans(span, clusters);
+
+        let mut span_ts = text_ts;
+        span_ts = span_ts.pre_translate(x, y);
+        if let TextFlow::Linear = chunk.text_flow {
+            let shift = resolve_baseline(span, font, text_node.writing_mode);
+
+            // In case of a horizontal flow, shift transform and not clusters,
+            // because clusters can be rotated and an additional shift will lead
+            // to invalid results.
+            span_ts = span_ts.pre_translate(0.0, shift);
+        }
+
+        let mut underline = None;
+        let mut overline = None;
+        let mut line_through = None;
+
+        if let Some(decoration) = span
+            .decoration
+            .underline
+            .clone()
+            .filter(|_| !decoration_spans.is_empty())
+        {
+            // TODO: No idea what offset should be used for top-to-bottom layout.
+            // There is
+            // https://www.w3.org/TR/css-text-decor-3/#text-underline-position-property
+            // but it doesn't go into details.
+            let offset = match text_node.writing_mode {
+                WritingMode::LeftToRight => -font.underline_position(span.font_size.get()),
+                WritingMode::TopToBottom => font.height(span.font_size.get()) / 2.0,
+            };
+
+            if let Some(path) =
+                convert_decoration(offset, span, font, decoration, &decoration_spans, span_ts)
+            {
+                bbox = bbox.expand(path.data.bounds());
+                underline = Some(Box::new(path));
+            }
+        }
+
+        if let Some(decoration) = span
+            .decoration
+            .overline
+            .clone()
+            .filter(|_| !decoration_spans.is_empty())
+        {
+            let offset = match text_node.writing_mode {
+                WritingMode::LeftToRight => -font.ascent(span.font_size.get()),
+                WritingMode::TopToBottom => -font.height(span.font_size.get()) / 2.0,
+            };
+
+            if let Some(path) =
+                convert_decoration(offset, span, font, decoration, &decoration_spans, span_ts)
+            {
+                bbox = bbox.expand(path.data.bounds());
+                overline = Some(Box::new(path));
+            }
+        }
+
+        if let Some(decoration) = span
+            .decoration
+            .line_through
+            .clone()
+            .filter(|_| !decoration_spans.is_empty())
+        {
+            let offset = match text_node.writing_mode {
+                WritingMode::LeftToRight => -font.line_through_position(span.font_size.get()),
+                WritingMode::TopToBottom => 0.0,
+            };
+
+            if let Some(path) =
+                convert_decoration(offset, span, font, decoration, &decoration_spans, span_ts)
+            {
+                bbox = bbox.expand(path.data.bounds());
+                line_through = Some(Box::new(path));
+            }
+        }
+
+        let mut fill = span.fill.clone();
+        if let Some(ref mut fill) = fill {
+            // The `fill-rule` should be ignored.
+            // https://www.w3.org/TR/SVG2/text.html#TextRenderingOrder
+            //
+            // 'Since the fill-rule property does not apply to SVG text elements,
+            // the specific order of the subpaths within the equivalent path does not matter.'
+            fill.rule = FillRule::NonZero;
+        }
+
+        if let Some((span_fragments, span_bbox)) = convert_span(span, clusters, span_ts) {
+            bbox = bbox.expand(span_bbox);
+
+            let positioned_glyphs = span_fragments
+                .into_iter()
+                .flat_map(|mut gc| {
+                    let cluster_ts = gc.transform();
+                    gc.glyphs.iter_mut().for_each(|pg| {
+                        pg.cluster_ts = cluster_ts;
+                        pg.span_ts = span_ts;
+                    });
+                    gc.glyphs
+                })
+                .collect();
+
+            spans.push(Span {
+                fill,
+                stroke: span.stroke.clone(),
+                paint_order: span.paint_order,
+                font_size: span.font_size,
+                variations: span.font.variations.clone(),
+                font_optical_sizing: span.font_optical_sizing,
+                visible: span.visible,
+                positioned_glyphs,
+                underline,
+                overline,
+                line_through,
+            });
+        }
+    }
+
+    bbox
+}
+
+/// Vertical extent of a line box around the baseline.
+#[derive(Clone, Copy, Default, Debug)]
+struct LineMetrics {
+    above: f32,
+    below: f32,
+}
+
+impl LineMetrics {
+    fn height(&self) -> f32 {
+        self.above + self.below
+    }
+
+    fn max(self, other: Self) -> Self {
+        LineMetrics {
+            above: self.above.max(other.above),
+            below: self.below.max(other.below),
+        }
+    }
+}
+
+/// A sequence of clusters between two line break opportunities.
+#[derive(Clone, Copy, Debug)]
+struct Word {
+    start: usize,
+    /// The index of the first trailing space.
+    trim: usize,
+    end: usize,
+    width: f32,
+    trimmed_width: f32,
+    /// The line must be broken after this word.
+    forced: bool,
+}
+
+/// A line of wrapped text.
+struct WrappedLine {
+    /// A range of words.
+    start: usize,
+    end: usize,
+    left: f32,
+    right: f32,
+    baseline: f32,
+}
+
+/// A tolerance used when checking that a line fits.
+const FIT_EPSILON: f32 = 0.01;
+
+fn is_break_space(c: char) -> bool {
+    matches!(
+        c,
+        ' ' | '\t' | '\n' | '\r' | '\u{1680}' | '\u{2000}'
+            ..='\u{2006}' | '\u{2008}'..='\u{200B}' | '\u{205F}' | '\u{3000}'
+    )
+}
+
+/// Splits clusters into words at the line break opportunities
+/// of the [Unicode line breaking algorithm](https://www.unicode.org/reports/tr14/).
+///
+/// When `allow_wrap` is false, only forced line breaks are used.
+fn split_words(clusters: &[GlyphCluster], text: &str, allow_wrap: bool) -> Vec<Word> {
+    use unicode_linebreak::BreakOpportunity;
+
+    // Byte offsets of the characters before which a line can be broken.
+    let breaks: HashMap<usize, bool> = unicode_linebreak::linebreaks(text)
+        .filter(|(idx, _)| *idx < text.len())
+        .map(|(idx, op)| (idx, op == BreakOpportunity::Mandatory))
+        .filter(|(_, forced)| *forced || allow_wrap)
+        .collect();
+
+    let mut words = Vec::new();
+    let mut start = 0;
+    for i in 1..=clusters.len() {
+        let forced = match clusters.get(i) {
+            Some(cluster) => match breaks.get(&cluster.byte_idx.value()) {
+                Some(forced) => *forced,
+                None => continue,
+            },
+            None => false,
+        };
+
+        let trim = clusters[start..i]
+            .iter()
+            .rposition(|c| !is_break_space(c.codepoint))
+            .map_or(start, |p| start + p + 1);
+
+        words.push(Word {
+            start,
+            trim,
+            end: i,
+            width: clusters[start..i].iter().map(|c| c.advance).sum(),
+            trimmed_width: clusters[start..trim].iter().map(|c| c.advance).sum(),
+            forced,
+        });
+
+        start = i;
+    }
+
+    words
+}
+
+/// Breaks the word at `idx` between clusters when it is wider than `max_width`.
+///
+/// Like in Inkscape, a word that doesn't fit into an empty line is broken,
+/// instead of overflowing it. At least one cluster is kept on the line.
+fn break_long_word(words: &mut Vec<Word>, idx: usize, clusters: &[GlyphCluster], max_width: f32) {
+    let word = words[idx];
+    if word.trimmed_width <= max_width + FIT_EPSILON {
+        return;
+    }
+
+    let mut width = 0.0;
+    let mut end = word.start;
+    while end < word.trim {
+        let advance = clusters[end].advance;
+        if end > word.start && width + advance > max_width + FIT_EPSILON {
+            break;
+        }
+
+        width += advance;
+        end += 1;
+    }
+
+    if end >= word.trim {
+        return;
+    }
+
+    words[idx] = Word {
+        start: word.start,
+        trim: end,
+        end,
+        width,
+        trimmed_width: width,
+        forced: false,
+    };
+
+    words.insert(
+        idx + 1,
+        Word {
+            start: end,
+            trim: word.trim,
+            end: word.end,
+            width: word.width - width,
+            trimmed_width: word.trimmed_width - width,
+            forced: word.forced,
+        },
+    );
+}
+
+/// Resolves the line box contribution of a cluster using its span `line-height`.
+///
+/// The difference between `line-height` and the font height (half-leading)
+/// is split evenly above and below the glyphs, like in CSS.
+fn cluster_line_metrics(chunk: &TextChunk, cluster: &GlyphCluster) -> LineMetrics {
+    // Like browsers, `normal` uses the font's own line gap.
+    let line_height = match chunk_span_at(chunk, cluster.byte_idx)
+        .map(|span| (span.line_height, span.font_size))
+    {
+        Some((LineHeight::Number(n), font_size)) => n * font_size.get(),
+        Some((LineHeight::Length(v), _)) => v,
+        _ => cluster.height() + cluster.line_gap,
+    };
+
+    let half_leading = (line_height - cluster.height()) / 2.0;
+
+    LineMetrics {
+        above: cluster.ascent + half_leading,
+        below: -cluster.descent + half_leading,
+    }
+}
+
+fn words_metrics(words: &[Word], metrics: &[LineMetrics]) -> LineMetrics {
+    let (Some(first), Some(last)) = (words.first(), words.last()) else {
+        return LineMetrics::default();
+    };
+
+    metrics[first.start..last.end]
+        .iter()
+        .copied()
+        .reduce(LineMetrics::max)
+        .unwrap_or_default()
+}
+
+/// Returns the number of words that fit into `max_width`.
+///
+/// At least one word is always returned, even when it doesn't fit.
+fn fill_line(words: &[Word], max_width: f32) -> usize {
+    let mut width = 0.0;
+    let mut count = 0;
+    for word in words {
+        if count > 0 && width + word.trimmed_width > max_width + FIT_EPSILON {
+            break;
+        }
+
+        width += word.width;
+        count += 1;
+
+        if word.forced {
+            break;
+        }
+    }
+
+    count
+}
+
+fn break_inline_size(
+    words: &mut Vec<Word>,
+    clusters: &[GlyphCluster],
+    metrics: &[LineMetrics],
+    inline_size: f32,
+    align: WrapAlign,
+    (x, y): (f32, f32),
+    break_words: bool,
+) -> Vec<WrappedLine> {
+    let (left, right) = match align {
+        WrapAlign::Left => (x, x + inline_size),
+        WrapAlign::Center => (x - inline_size / 2.0, x + inline_size / 2.0),
+        WrapAlign::Right => (x - inline_size, x),
+    };
+
+    let mut lines = Vec::new();
+    let mut prev: Option<(f32, f32)> = None;
+    let mut wi = 0;
+    while wi < words.len() {
+        if break_words {
+            break_long_word(words, wi, clusters, right - left);
+        }
+        let n = fill_line(&words[wi..], right - left);
+        let m = words_metrics(&words[wi..wi + n], metrics);
+        let baseline = match prev {
+            Some((baseline, below)) => baseline + below + m.above,
+            None => y,
+        };
+
+        lines.push(WrappedLine {
+            start: wi,
+            end: wi + n,
+            left,
+            right,
+            baseline,
+        });
+
+        prev = Some((baseline, m.below));
+        wi += n;
+    }
+
+    lines
+}
+
+fn break_shapes(
+    words: &mut Vec<Word>,
+    clusters: &[GlyphCluster],
+    metrics: &[LineMetrics],
+    area: &super::wrap::WrapArea,
+    break_words: bool,
+) -> Vec<WrappedLine> {
+    let mut lines = Vec::new();
+    let mut top = area.top();
+    let mut wi = 0;
+    while wi < words.len() {
+        // Guess the line height using the first word and refine it once the line is filled.
+        let guess = words_metrics(&words[wi..wi + 1], metrics);
+        let step = (guess.height() / 4.0).max(0.5);
+
+        let mut fallback = None;
+        let mut t = top;
+        let placed = loop {
+            if t + guess.height() > area.bottom() + FIT_EPSILON {
+                break fallback;
+            }
+
+            let Some((mut l, mut r)) = area.line_interval(t, t + guess.height()) else {
+                t += step;
+                continue;
+            };
+
+            let mut n = fill_line(&words[wi..], r - l);
+            let mut m = words_metrics(&words[wi..wi + n], metrics);
+            if m.height() > guess.height() + FIT_EPSILON {
+                let Some(interval) = area.line_interval(t, t + m.height()) else {
+                    t += step;
+                    continue;
+                };
+
+                (l, r) = interval;
+                n = fill_line(&words[wi..], r - l);
+                m = words_metrics(&words[wi..wi + n], metrics);
+            }
+
+            let candidate = (t, l, r, n, m);
+            if words[wi].trimmed_width <= r - l + FIT_EPSILON {
+                break Some(candidate);
+            }
+
+            // The first word is wider than the available space.
+            // Keep the first position as a fallback and search for a wider space further.
+            if fallback.is_none() {
+                fallback = Some(candidate);
+            }
+
+            t += step;
+        };
+
+        // Lines that do not fit into the shape are not rendered.
+        let Some((t, left, right, mut n, mut m)) = placed else {
+            break;
+        };
+
+        if words[wi].trimmed_width > right - left + FIT_EPSILON && break_words {
+            // A word that fits somewhere in the shape, but not in the space that is left,
+            // ends the text, as in Inkscape. A word that is wider than the shape itself
+            // is broken at the first position.
+            if words[wi].trimmed_width <= widest_interval(area, guess.height(), step) + FIT_EPSILON
+            {
+                break;
+            }
+
+            break_long_word(words, wi, clusters, right - left);
+            n = fill_line(&words[wi..], right - left);
+            m = words_metrics(&words[wi..wi + n], metrics);
+        }
+
+        if t + m.height() > area.bottom() + FIT_EPSILON {
+            break;
+        }
+
+        lines.push(WrappedLine {
+            start: wi,
+            end: wi + n,
+            left,
+            right,
+            baseline: t + m.above,
+        });
+
+        top = t + m.height();
+        wi += n;
+    }
+
+    lines
+}
+
+/// Returns the width of the widest interval available to a line box of `height` in the area.
+fn widest_interval(area: &super::wrap::WrapArea, height: f32, step: f32) -> f32 {
+    let mut widest = 0.0f32;
+    let mut t = area.top();
+    while t + height <= area.bottom() + FIT_EPSILON {
+        if let Some((l, r)) = area.line_interval(t, t + height) {
+            widest = widest.max(r - l);
+        }
+
+        t += step;
+    }
+
+    widest
+}
+
+/// Lays out SVG 2 auto-wrapped text (`inline-size` and `shape-inside`).
+///
+/// The text is broken into lines at spaces. Each line is aligned inside
+/// the available space and the text that doesn't fit into the shape is hidden.
+fn layout_wrapped(
+    text_node: &Text,
+    wrap: &TextWrap,
+    resolver: &FontResolver,
+    fonts: &mut FontCache,
+) -> Option<(Vec<Span>, NonZeroRect)> {
+    // Wrapped text has a single chunk, because explicit positions are ignored.
+    let chunk = text_node.chunks.first()?;
+
+    let mut clusters = process_chunk(chunk, resolver, fonts);
+    if clusters.is_empty() {
+        return None;
+    }
+
+    apply_letter_spacing(chunk, &mut clusters);
+    apply_word_spacing(chunk, &mut clusters);
+
+    // Lines are filled in the logical order. Bidi reordering is not supported.
+    clusters.sort_by_key(|c| c.byte_idx.value());
+
+    // Preserved new lines only break lines and are not rendered.
+    for cluster in &mut clusters {
+        if chunk.text[cluster.byte_idx.value()..].starts_with('\n') {
+            cluster.advance = 0.0;
+            cluster.width = 0.0;
+            cluster.visible = false;
+        }
+    }
+
+    let metrics: Vec<LineMetrics> = clusters
+        .iter()
+        .map(|c| cluster_line_metrics(chunk, c))
+        .collect();
+    let allow_wrap = wrap.white_space != WrapWhiteSpace::NoWrap;
+    let mut words = split_words(&clusters, &chunk.text, allow_wrap);
+
+    let lines = match &wrap.area {
+        TextWrapArea::InlineSize(inline_size) => break_inline_size(
+            &mut words,
+            &clusters,
+            &metrics,
+            *inline_size,
+            wrap.align,
+            (chunk.x.unwrap_or(0.0), chunk.y.unwrap_or(0.0)),
+            allow_wrap,
+        ),
+        TextWrapArea::Shapes(shapes) => {
+            let area = super::wrap::WrapArea::new(shapes)?;
+            break_shapes(&mut words, &clusters, &metrics, &area, allow_wrap)
+        }
+    };
+
+    for line in &lines {
+        let start = words[line.start].start;
+        let last = &words[line.end - 1];
+
+        // Spaces at the end of a line are not rendered and do not affect alignment.
+        for cluster in &mut clusters[last.trim..last.end] {
+            cluster.advance = 0.0;
+            cluster.width = 0.0;
+            cluster.visible = false;
+        }
+
+        let width: f32 = clusters[start..last.end].iter().map(|c| c.advance).sum();
+        let x = match wrap.align {
+            WrapAlign::Left => line.left,
+            WrapAlign::Center => line.left + (line.right - line.left - width) / 2.0,
+            WrapAlign::Right => line.right - width,
+        };
+
+        // Decorations must not continue across lines.
+        clusters[start].has_relative_shift = true;
+
+        let mut offset = 0.0;
+        for cluster in &mut clusters[start..last.end] {
+            cluster.transform = cluster.transform.pre_translate(x + offset, line.baseline);
+            offset += cluster.advance;
+        }
+    }
+
+    let end = lines.last().map(|l| words[l.end - 1].end).unwrap_or(0);
+    clusters.truncate(end);
+
+    let mut spans = Vec::with_capacity(chunk.spans.len());
+    let bbox = emit_spans(
+        text_node,
+        chunk,
+        &clusters,
+        (0.0, 0.0),
+        Transform::default(),
+        &fonts.resolved,
+        &mut spans,
+        BBox::default(),
+    );
+
+    let bbox = bbox.to_non_zero_rect()?;
     Some((spans, bbox))
 }
 
@@ -1207,6 +1712,7 @@ fn form_glyph_clusters(glyphs: &[Glyph], text: &str, font_size: f32) -> GlyphClu
         text_length_spacing: 0.0,
         ascent: font.ascent(font_size),
         descent: font.descent(font_size),
+        line_gap: font.line_gap(font_size),
         has_relative_shift: false,
         transform: Transform::default(),
         path_transform: Transform::default(),
@@ -1233,6 +1739,7 @@ fn resolve_font(
     let line = metrics.h_line().unwrap_or_default();
     let ascent = line.ascender.to_f32();
     let descent = line.descender.to_f32();
+    let line_gap = line.line_gap.to_f32().max(0.0);
 
     let x_height = metrics
         .x_height
@@ -1288,6 +1795,7 @@ fn resolve_font(
         units_per_em,
         ascent: ascent.round() as i16,
         descent: descent.round() as i16,
+        line_gap: line_gap.round() as i16,
         x_height,
         underline_position,
         underline_thickness,
@@ -1328,8 +1836,9 @@ pub(crate) fn shape_text(
     'outer: loop {
         let mut missing = None;
         for glyph in &glyphs {
-            if glyph.is_missing() {
-                missing = Some(glyph.byte_idx.char_from(text));
+            let c = glyph.byte_idx.char_from(text);
+            if glyph.is_missing() && !c.is_control() {
+                missing = Some(c);
                 break;
             }
         }
@@ -1384,8 +1893,8 @@ pub(crate) fn shape_text(
 
     // Warn about missing glyphs.
     for glyph in &glyphs {
-        if glyph.is_missing() {
-            let c = glyph.byte_idx.char_from(text);
+        let c = glyph.byte_idx.char_from(text);
+        if glyph.is_missing() && !c.is_control() {
             // TODO: print a full grapheme
             log::warn!(
                 "No fonts with a {}/U+{:X} character were found.",
@@ -1417,9 +1926,16 @@ fn shape_text_with_font(
         ..
     } = fonts.load(font.id)?.instance(variations);
 
+    // Wrapped text can have several paragraphs, separated by preserved new lines.
     let bidi_info = unicode_bidi::BidiInfo::new(text, Some(unicode_bidi::Level::ltr()));
-    let paragraph = &bidi_info.paragraphs[0];
-    let line = paragraph.range.clone();
+    let mut runs = Vec::new();
+    for paragraph in &bidi_info.paragraphs {
+        let (levels, para_runs) = bidi_info.visual_runs(paragraph, paragraph.range.clone());
+        for run in para_runs {
+            let ltr = levels[run.start].is_ltr();
+            runs.push((run, ltr));
+        }
+    }
 
     let mut glyphs = Vec::new();
 
@@ -1433,14 +1949,12 @@ fn shape_text_with_font(
         features.push(Feature::new(Tag::new(b"kern"), 0, ..));
     }
 
-    let (levels, runs) = bidi_info.visual_runs(paragraph, line);
-    for run in runs.iter() {
+    for (run, ltr) in runs {
         let sub_text = &text[run.clone()];
         if sub_text.is_empty() {
             continue;
         }
 
-        let ltr = levels[run.start].is_ltr();
         let direction = if ltr {
             harfrust::Direction::LeftToRight
         } else {
@@ -1627,6 +2141,7 @@ pub(crate) struct ResolvedFont {
     // All values below are in font units.
     ascent: i16,
     descent: i16,
+    line_gap: i16,
     x_height: NonZeroU16,
 
     underline_position: i16,
@@ -1676,6 +2191,11 @@ impl ResolvedFont {
     #[inline]
     pub(crate) fn descent(&self, font_size: f32) -> f32 {
         self.descent as f32 * self.scale(font_size)
+    }
+
+    #[inline]
+    pub(crate) fn line_gap(&self, font_size: f32) -> f32 {
+        self.line_gap as f32 * self.scale(font_size)
     }
 
     #[inline]

@@ -17,23 +17,40 @@ pub(crate) fn parse_svg_text_element<'input>(
 ) -> Result<(), Error> {
     debug_assert_eq!(parent.tag_name().name(), "text");
 
+    // `white-space` is supported only by auto-wrapped text, where it takes precedence
+    // over `xml:space`. Elsewhere, it would change the rendering of existing files,
+    // since Inkscape sets `white-space:pre` on all text.
+    let wrapped = {
+        let node = doc.get(parent_id);
+        node.has_attribute(AId::ShapeInside) || node.has_attribute(AId::InlineSize)
+    };
+
     let space = if doc.get(parent_id).has_attribute(AId::Space) {
-        get_xmlspace(doc, parent_id, XmlSpace::Default)
+        get_xmlspace(doc, parent_id, XmlSpace::Default, false)
     } else {
         if let Some(node) = doc
             .get(parent_id)
             .ancestors()
             .find(|n| n.has_attribute(AId::Space))
         {
-            get_xmlspace(doc, node.id, XmlSpace::Default)
+            get_xmlspace(doc, node.id, XmlSpace::Default, false)
         } else {
             XmlSpace::Default
         }
     };
 
-    parse_svg_text_element_impl(parent, parent_id, style_sheet, space, doc)?;
+    let space = if wrapped {
+        doc.get(parent_id)
+            .find_attribute::<&str>(AId::WhiteSpace)
+            .and_then(parse_white_space)
+            .unwrap_or(space)
+    } else {
+        space
+    };
 
-    trim_text_nodes(parent_id, space, doc);
+    parse_svg_text_element_impl(parent, parent_id, style_sheet, space, wrapped, doc)?;
+
+    trim_text_nodes(parent_id, space, wrapped, doc);
     Ok(())
 }
 
@@ -42,6 +59,7 @@ fn parse_svg_text_element_impl<'input>(
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
     space: XmlSpace,
+    wrapped: bool,
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
     for node in parent.children() {
@@ -79,7 +97,7 @@ fn parse_svg_text_element_impl<'input>(
 
         let node_id =
             super::parse::parse_svg_element(node, parent_id, tag_name, style_sheet, false, doc)?;
-        let space = get_xmlspace(doc, node_id, space);
+        let space = get_xmlspace(doc, node_id, space, wrapped);
 
         if is_tref {
             let link_value = node
@@ -93,7 +111,7 @@ fn parse_svg_text_element_impl<'input>(
                 }
             }
         } else {
-            parse_svg_text_element_impl(node, node_id, style_sheet, space, doc)?;
+            parse_svg_text_element_impl(node, node_id, style_sheet, space, wrapped, doc)?;
         }
     }
 
@@ -128,9 +146,45 @@ fn resolve_tref_text(xml: &roxmltree::Document, href: &str) -> Option<String> {
 enum XmlSpace {
     Default,
     Preserve,
+    /// Spaces and line feeds are preserved (`white-space: pre-wrap` in wrapped text).
+    PreserveLines,
+    /// Spaces are collapsed, but line feeds are preserved (`white-space: pre-line` in wrapped text).
+    PreLine,
 }
 
-fn get_xmlspace(doc: &Document, node_id: NodeId, default: XmlSpace) -> XmlSpace {
+impl XmlSpace {
+    fn collapses(self) -> bool {
+        matches!(self, XmlSpace::Default | XmlSpace::PreLine)
+    }
+
+    fn keeps_lines(self) -> bool {
+        matches!(self, XmlSpace::PreserveLines | XmlSpace::PreLine)
+    }
+}
+
+/// Parses `white-space`, which is used only by auto-wrapped text.
+///
+/// Inkscape writes `white-space:pre` on wrapped text and still wraps it,
+/// so `pre` is treated like `pre-wrap`.
+fn parse_white_space(value: &str) -> Option<XmlSpace> {
+    match value {
+        "normal" | "nowrap" => Some(XmlSpace::Default),
+        "pre" | "pre-wrap" | "break-spaces" => Some(XmlSpace::PreserveLines),
+        "pre-line" => Some(XmlSpace::PreLine),
+        _ => None,
+    }
+}
+
+fn get_xmlspace(doc: &Document, node_id: NodeId, default: XmlSpace, wrapped: bool) -> XmlSpace {
+    if wrapped
+        && let Some(space) = doc
+            .get(node_id)
+            .attribute::<&str>(AId::WhiteSpace)
+            .and_then(parse_white_space)
+    {
+        return space;
+    }
+
     match doc.get(node_id).attribute(AId::Space) {
         Some("preserve") => XmlSpace::Preserve,
         Some(_) => XmlSpace::Default,
@@ -161,7 +215,7 @@ impl StrTrim for String {
 /// - 'xml:space' processing
 /// - tabs and newlines removing/replacing
 /// - spaces trimming
-fn trim_text_nodes(text_elem_id: NodeId, xmlspace: XmlSpace, doc: &mut Document) {
+fn trim_text_nodes(text_elem_id: NodeId, xmlspace: XmlSpace, wrapped: bool, doc: &mut Document) {
     let mut nodes = Vec::new(); // TODO: allocate only once
     collect_text_nodes(doc.get(text_elem_id), 0, &mut nodes);
 
@@ -173,7 +227,7 @@ fn trim_text_nodes(text_elem_id: NodeId, xmlspace: XmlSpace, doc: &mut Document)
 
         let node_id = nodes[0].0;
 
-        if xmlspace == XmlSpace::Default {
+        if xmlspace.collapses() {
             if let NodeKind::Text(ref mut text) = doc.nodes[node_id.get_usize()].kind {
                 match text.len() {
                     0 => {} // An empty string. Do nothing.
@@ -226,8 +280,18 @@ fn trim_text_nodes(text_elem_id: NodeId, xmlspace: XmlSpace, doc: &mut Document)
 
             // Parent of the text node is always an element node and always exist,
             // so unwrap is safe.
-            let xmlspace1 = get_xmlspace(doc, doc.get(node1_id).parent().unwrap().id, xmlspace);
-            let xmlspace2 = get_xmlspace(doc, doc.get(node2_id).parent().unwrap().id, xmlspace);
+            let xmlspace1 = get_xmlspace(
+                doc,
+                doc.get(node1_id).parent().unwrap().id,
+                xmlspace,
+                wrapped,
+            );
+            let xmlspace2 = get_xmlspace(
+                doc,
+                doc.get(node2_id).parent().unwrap().id,
+                xmlspace,
+                wrapped,
+            );
 
             // >text<..>text<
             //  1  2    3  4
@@ -257,7 +321,7 @@ fn trim_text_nodes(text_elem_id: NodeId, xmlspace: XmlSpace, doc: &mut Document)
             // See text-tspan-02-b.svg for details.
             if depth1 < depth2 {
                 if c3 == Some(b' ') {
-                    if xmlspace2 == XmlSpace::Default {
+                    if xmlspace2.collapses() {
                         if let NodeKind::Text(ref mut text) = doc.nodes[node2_id.get_usize()].kind {
                             text.remove_first_space();
                         }
@@ -265,12 +329,12 @@ fn trim_text_nodes(text_elem_id: NodeId, xmlspace: XmlSpace, doc: &mut Document)
                 }
             } else {
                 if c2 == Some(b' ') && c2 == c3 {
-                    if xmlspace1 == XmlSpace::Default && xmlspace2 == XmlSpace::Default {
+                    if xmlspace1.collapses() && xmlspace2.collapses() {
                         if let NodeKind::Text(ref mut text) = doc.nodes[node1_id.get_usize()].kind {
                             text.remove_last_space();
                         }
                     } else {
-                        if xmlspace1 == XmlSpace::Preserve && xmlspace2 == XmlSpace::Default {
+                        if !xmlspace1.collapses() && xmlspace2.collapses() {
                             if let NodeKind::Text(ref mut text) =
                                 doc.nodes[node2_id.get_usize()].kind
                             {
@@ -286,7 +350,7 @@ fn trim_text_nodes(text_elem_id: NodeId, xmlspace: XmlSpace, doc: &mut Document)
 
             if is_first
                 && c1 == Some(b' ')
-                && xmlspace1 == XmlSpace::Default
+                && xmlspace1.collapses()
                 && !doc.get(node1_id).text().is_empty()
             {
                 // Remove a leading space from a first text node.
@@ -296,7 +360,7 @@ fn trim_text_nodes(text_elem_id: NodeId, xmlspace: XmlSpace, doc: &mut Document)
             } else if is_last
                 && c4 == Some(b' ')
                 && !doc.get(node2_id).text().is_empty()
-                && xmlspace2 == XmlSpace::Default
+                && xmlspace2.collapses()
             {
                 // Remove a trailing space from a last text node.
                 // Also check that 'text2' is not empty already.
@@ -341,16 +405,43 @@ fn trim_text(text: &str, space: XmlSpace) -> String {
     let mut s = String::with_capacity(text.len());
 
     let mut prev = '0';
-    for c in text.chars() {
-        // \r, \n and \t should be converted into spaces.
-        let c = match c {
-            '\r' | '\n' | '\t' => ' ',
-            _ => c,
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let c = if space.keeps_lines() {
+            match c {
+                // `\r\n` and `\r` are line feeds too.
+                '\r' => {
+                    if chars.peek() == Some(&'\n') {
+                        continue;
+                    }
+
+                    '\n'
+                }
+                '\t' => ' ',
+                _ => c,
+            }
+        } else {
+            // \r, \n and \t should be converted into spaces.
+            match c {
+                '\r' | '\n' | '\t' => ' ',
+                _ => c,
+            }
         };
 
         // Skip continuous spaces.
-        if space == XmlSpace::Default && c == ' ' && c == prev {
+        if space.collapses() && c == ' ' && c == prev {
             continue;
+        }
+
+        // `pre-line` removes spaces around line feeds.
+        if space == XmlSpace::PreLine {
+            if c == ' ' && prev == '\n' {
+                continue;
+            }
+
+            if c == '\n' && prev == ' ' {
+                s.pop();
+            }
         }
 
         prev = c;

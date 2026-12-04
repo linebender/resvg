@@ -1,0 +1,10 @@
+<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+    <text x="20" y="40" inline-size="160" style="white-space:pre-line"
+          font-family="Noto Sans" font-size="16">Lorem   ipsum
+dolor sit amet.</text>
+    <text x="20" y="100" inline-size="160" style="white-space:nowrap"
+          font-family="Noto Sans" font-size="16">Lorem ipsum dolor sit amet.</text>
+    <text x="20" y="140" inline-size="160" style="white-space:pre-wrap"
+          font-family="Noto Sans" font-size="16">Lorem   ipsum
+  dolor sit amet.</text>
+</svg>
