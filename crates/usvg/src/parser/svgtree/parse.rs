@@ -414,6 +414,16 @@ fn write_declaration<'a, 'input>(
         insert(AId::MarkerStart, storage(val), imp);
         insert(AId::MarkerMid, storage(val), imp);
         insert(AId::MarkerEnd, storage(val), imp);
+    } else if declaration.name.eq_ignore_ascii_case("background") {
+        if val.eq_ignore_ascii_case("none") {
+            insert(
+                AId::BackgroundColor,
+                roxmltree::StringStorage::Borrowed("transparent"),
+                imp,
+            );
+        } else if val.parse::<svgtypes::Color>().is_ok() {
+            insert(AId::BackgroundColor, storage(val), imp);
+        }
     } else if declaration.name == "font" {
         if let Ok(shorthand) = FontShorthand::from_str(val) {
             // First we need to reset all values to their default.
