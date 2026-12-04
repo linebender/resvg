@@ -828,6 +828,9 @@ fn convert_path(
     let mut fill = super::style::resolve_fill(node, has_bbox, state, cache);
     let mut stroke = super::style::resolve_stroke(node, has_bbox, state, cache);
     let visibility: Visibility = node.find_attribute(AId::Visibility).unwrap_or_default();
+    if state.parent_clip_path.is_some() && visibility != Visibility::Visible {
+        return;
+    }
     let mut visible = visibility == Visibility::Visible;
     let rendering_mode: ShapeRendering = node
         .find_attribute(AId::ShapeRendering)
