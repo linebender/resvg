@@ -923,6 +923,7 @@ fn process_chunk(
             font,
             span.small_caps,
             span.apply_kerning,
+            &span.font_features,
             &span.font.variations,
             span.font_size.get(),
             span.font_optical_sizing,
@@ -1303,6 +1304,7 @@ pub(crate) fn shape_text(
     font: Arc<ResolvedFont>,
     small_caps: bool,
     apply_kerning: bool,
+    font_features: &[crate::FontFeature],
     variations: &[crate::FontVariation],
     font_size: f32,
     font_optical_sizing: crate::FontOpticalSizing,
@@ -1316,6 +1318,7 @@ pub(crate) fn shape_text(
         font.clone(),
         small_caps,
         apply_kerning,
+        font_features,
         shaping_variations.clone(),
         fonts,
     )
@@ -1348,6 +1351,7 @@ pub(crate) fn shape_text(
                 fallback_font.clone(),
                 small_caps,
                 apply_kerning,
+                font_features,
                 shaping_variations.clone(),
                 fonts,
             )
@@ -1406,6 +1410,7 @@ fn shape_text_with_font(
     font: Arc<ResolvedFont>,
     small_caps: bool,
     apply_kerning: bool,
+    font_features: &[crate::FontFeature],
     variations: impl IntoIterator<Item = crate::FontVariation>,
     fonts: &mut FontCache,
 ) -> Option<Vec<Glyph>> {
@@ -1432,6 +1437,11 @@ fn shape_text_with_font(
     if !apply_kerning {
         features.push(Feature::new(Tag::new(b"kern"), 0, ..));
     }
+    features.extend(
+        font_features
+            .iter()
+            .map(|f| Feature::new(Tag::new(&f.tag), f.value, ..)),
+    );
 
     let (levels, runs) = bidi_info.visual_runs(paragraph, line);
     for run in runs.iter() {

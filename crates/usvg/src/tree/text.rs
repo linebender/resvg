@@ -66,6 +66,25 @@ impl From<FontStretch> for fontdb::Stretch {
     }
 }
 
+/// An OpenType feature setting.
+///
+/// Set by `font-feature-settings` and `font-variant-numeric`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct FontFeature {
+    /// The 4-byte feature tag (e.g., b"tnum" for tabular figures).
+    pub tag: [u8; 4],
+    /// The feature value: 0 disables the feature, 1 enables it,
+    /// and larger values select an alternate.
+    pub value: u32,
+}
+
+impl FontFeature {
+    /// Creates a new font feature setting.
+    pub fn new(tag: [u8; 4], value: u32) -> Self {
+        Self { tag, value }
+    }
+}
+
 /// A font variation axis setting.
 ///
 /// Used for variable fonts to specify axis values like weight, width, etc.
@@ -344,6 +363,7 @@ pub struct TextSpan {
     pub(crate) font_size: NonZeroPositiveF32,
     pub(crate) small_caps: bool,
     pub(crate) apply_kerning: bool,
+    pub(crate) font_features: Vec<FontFeature>,
     pub(crate) font_optical_sizing: FontOpticalSizing,
     pub(crate) decoration: TextDecoration,
     pub(crate) dominant_baseline: DominantBaseline,
@@ -408,6 +428,14 @@ impl TextSpan {
     /// Supports both `kerning` and `font-kerning` properties.
     pub fn apply_kerning(&self) -> bool {
         self.apply_kerning
+    }
+
+    /// OpenType features, in the order they are applied.
+    ///
+    /// Set by `font-variant-numeric`, then `font-feature-settings`,
+    /// so a later setting of the same tag overrides an earlier one.
+    pub fn font_features(&self) -> &[FontFeature] {
+        &self.font_features
     }
 
     /// Font optical sizing mode.

@@ -1,0 +1,5 @@
+<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+    <!-- `font-variant-numeric` is written as `font-feature-settings`. -->
+    <text id="my-text" x="32" y="100" font-family="Noto Sans" font-size="64"
+          font-variant-numeric="tabular-nums" font-feature-settings="'zero' off">1.0</text>
+</svg>

@@ -798,3 +798,106 @@ fn hidden_shapes_do_not_extend_clip_path_bounds() {
     let bounds = tree.clip_paths()[0].root().bounding_box().unwrap();
     assert_eq!(bounds, Rect::from_xywh(10.0, 0.0, 12.0, 10.0).unwrap());
 }
+
+fn span_features(text: &str) -> Vec<(String, u32)> {
+    let svg = format!("<svg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'>{text}</svg>");
+    let mut opts = usvg::Options::default();
+    opts.fontdb_mut()
+        .load_fonts_dir(env!("CARGO_MANIFEST_DIR").to_string() + "/../resvg/tests/fonts");
+    opts.font_family = "Noto Sans".to_string();
+    let tree = usvg::Tree::from_str(&svg, &opts).unwrap();
+    let usvg::Node::Text(text) = &tree.root().children()[0] else {
+        unreachable!()
+    };
+    text.chunks()
+        .iter()
+        .flat_map(|chunk| chunk.spans())
+        .last()
+        .unwrap()
+        .font_features()
+        .iter()
+        .map(|f| (String::from_utf8(f.tag.to_vec()).unwrap(), f.value))
+        .collect()
+}
+
+fn features(list: &[(&str, u32)]) -> Vec<(String, u32)> {
+    list.iter().map(|(t, v)| (t.to_string(), *v)).collect()
+}
+
+#[test]
+fn font_feature_settings() {
+    let parse = |v: &str| span_features(&format!("<text font-feature-settings=\"{v}\">1</text>"));
+    assert_eq!(parse("normal"), features(&[]));
+    assert_eq!(parse("'tnum'"), features(&[("tnum", 1)]));
+    assert_eq!(
+        parse("'zero' on, 'liga' off, 'salt' 3"),
+        features(&[("zero", 1), ("liga", 0), ("salt", 3)])
+    );
+    assert_eq!(parse("'tnum'1"), features(&[("tnum", 1)]));
+}
+
+#[test]
+fn font_feature_settings_invalid_is_ignored() {
+    for v in [
+        "",
+        "tnum",
+        "'tnu'",
+        "'tnum' -1",
+        "'tnum' 1.5",
+        "'tnum',",
+        "'tnum' on on",
+    ] {
+        let text = format!(
+            "<text font-feature-settings=\"'zero'\"><tspan font-feature-settings=\"{v}\">1</tspan></text>"
+        );
+        assert_eq!(span_features(&text), features(&[("zero", 1)]), "{v:?}");
+    }
+}
+
+#[test]
+fn font_variant_numeric() {
+    let parse = |v: &str| span_features(&format!("<text font-variant-numeric=\"{v}\">1</text>"));
+    assert_eq!(parse("normal"), features(&[]));
+    assert_eq!(
+        parse("oldstyle-nums tabular-nums slashed-zero"),
+        features(&[("onum", 1), ("tnum", 1), ("zero", 1)])
+    );
+    assert_eq!(
+        parse("lining-nums proportional-nums stacked-fractions ordinal"),
+        features(&[("lnum", 1), ("pnum", 1), ("afrc", 1), ("ordn", 1)])
+    );
+    assert_eq!(parse("diagonal-fractions"), features(&[("frac", 1)]));
+}
+
+#[test]
+fn font_variant_numeric_invalid_is_ignored() {
+    for v in [
+        "",
+        "tabular-nums proportional-nums",
+        "ordinal ordinal",
+        "normal ordinal",
+        "bold",
+    ] {
+        let text = format!(
+            "<text font-variant-numeric=\"slashed-zero\"><tspan font-variant-numeric=\"{v}\">1</tspan></text>"
+        );
+        assert_eq!(span_features(&text), features(&[("zero", 1)]), "{v:?}");
+    }
+}
+
+#[test]
+fn font_features_inherit_and_cascade() {
+    // `font-feature-settings` comes after `font-variant-numeric`, so it wins in shaping.
+    let text = "<text style='font-variant-numeric: tabular-nums'>\
+        <tspan font-feature-settings=\"'tnum' 0\">1</tspan></text>";
+    assert_eq!(span_features(text), features(&[("tnum", 1), ("tnum", 0)]));
+
+    let text = "<text font-variant-numeric='tabular-nums'>\
+        <tspan font-variant-numeric='normal'>1</tspan></text>";
+    assert_eq!(span_features(text), features(&[]));
+
+    // The `font` shorthand resets `font-variant-numeric`.
+    let text = "<text font-variant-numeric='tabular-nums'>\
+        <tspan style=\"font: 12px 'Noto Sans'\">1</tspan></text>";
+    assert_eq!(span_features(text), features(&[]));
+}
