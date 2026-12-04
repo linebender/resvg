@@ -1515,6 +1515,13 @@ use crate::render;
 #[test] fn text_font_family_sans_serif() { assert_eq!(render("tests/text/font-family/sans-serif"), 0); }
 #[test] fn text_font_family_serif() { assert_eq!(render("tests/text/font-family/serif"), 0); }
 #[test] fn text_font_family_source_sans_pro() { assert_eq!(render("tests/text/font-family/source-sans-pro"), 0); }
+#[test] fn text_font_feature_settings_in_style() { assert_eq!(render("tests/text/font-feature-settings/in-style"), 0); }
+#[test] fn text_font_feature_settings_invalid_value() { assert_eq!(render("tests/text/font-feature-settings/invalid-value"), 0); }
+#[test] fn text_font_feature_settings_multiple_features() { assert_eq!(render("tests/text/font-feature-settings/multiple-features"), 0); }
+#[test] fn text_font_feature_settings_off_on_tspan() { assert_eq!(render("tests/text/font-feature-settings/off-on-tspan"), 0); }
+#[test] fn text_font_feature_settings_on() { assert_eq!(render("tests/text/font-feature-settings/on"), 0); }
+#[test] fn text_font_feature_settings_overrides_font_variant_numeric() { assert_eq!(render("tests/text/font-feature-settings/overrides-font-variant-numeric"), 0); }
+#[test] fn text_font_feature_settings_tag_only() { assert_eq!(render("tests/text/font-feature-settings/tag-only"), 0); }
 #[test] fn text_font_kerning_arabic_script() { assert_eq!(render("tests/text/font-kerning/arabic-script"), 0); }
 #[test] fn text_font_kerning_as_property() { assert_eq!(render("tests/text/font-kerning/as-property"), 0); }
 #[test] fn text_font_kerning_none() { assert_eq!(render("tests/text/font-kerning/none"), 0); }
@@ -1547,6 +1554,13 @@ use crate::render;
 #[test] fn text_font_style_oblique() { assert_eq!(render("tests/text/font-style/oblique"), 0); }
 #[test] fn text_font_variant_inherit() { assert_eq!(render("tests/text/font-variant/inherit"), 0); }
 #[test] fn text_font_variant_small_caps() { assert_eq!(render("tests/text/font-variant/small-caps"), 0); }
+#[test] fn text_font_variant_numeric_diagonal_fractions() { assert_eq!(render("tests/text/font-variant-numeric/diagonal-fractions"), 0); }
+#[test] fn text_font_variant_numeric_invalid_value() { assert_eq!(render("tests/text/font-variant-numeric/invalid-value"), 0); }
+#[test] fn text_font_variant_numeric_multiple_values() { assert_eq!(render("tests/text/font-variant-numeric/multiple-values"), 0); }
+#[test] fn text_font_variant_numeric_normal_on_tspan() { assert_eq!(render("tests/text/font-variant-numeric/normal-on-tspan"), 0); }
+#[test] fn text_font_variant_numeric_oldstyle_nums() { assert_eq!(render("tests/text/font-variant-numeric/oldstyle-nums"), 0); }
+#[test] fn text_font_variant_numeric_proportional_nums() { assert_eq!(render("tests/text/font-variant-numeric/proportional-nums"), 0); }
+#[test] fn text_font_variant_numeric_slashed_zero() { assert_eq!(render("tests/text/font-variant-numeric/slashed-zero"), 0); }
 #[test] fn text_font_variation_settings_all_axes_combined() { assert_eq!(render("tests/text/font-variation-settings/all-axes-combined"), 0); }
 #[test] fn text_font_variation_settings_auto_font_stretch_condensed() { assert_eq!(render("tests/text/font-variation-settings/auto-font-stretch-condensed"), 0); }
 #[test] fn text_font_variation_settings_auto_font_style_oblique() { assert_eq!(render("tests/text/font-variation-settings/auto-font-style-oblique"), 0); }

@@ -1,0 +1,11 @@
+<svg id="svg1" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"
+     font-family="Noto Sans" font-size="48">
+    <title>`off` on `tspan` disables the inherited feature</title>
+
+    <text id="text1" x="100" y="110" text-anchor="middle"
+          font-feature-settings="'zero'">0<tspan
+          id="tspan1" font-feature-settings="'zero' off">0</tspan>0</text>
+
+    <!-- image frame -->
+    <rect id="frame" x="1" y="1" width="198" height="198" fill="none" stroke="black"/>
+</svg>

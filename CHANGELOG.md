@@ -20,6 +20,8 @@ This changelog also contains important changes in dependencies.
   `usvg::BaseGradient::color_interpolation`. (#1229)
 - `color-interpolation` on masks: `linearRGB` computes the luminance of a luminance mask in linear light.
   `usvg::Mask::color_interpolation`. (#1235)
+- `font-feature-settings` and `font-variant-numeric`.
+  `usvg::TextSpan::font_features` and `usvg::FontFeature`.
 
 ### Fixed
 
