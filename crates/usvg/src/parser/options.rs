@@ -1,8 +1,6 @@
 // Copyright 2018 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use std::sync::LazyLock;
-
 #[cfg(feature = "text")]
 use crate::{Font, FontData, FontKey, FontResolver};
 use crate::{ImageHrefResolver, ImageRendering, ShapeRendering, Size, TextRendering};
@@ -24,9 +22,6 @@ impl FontResolver for NoFonts {
         None
     }
 }
-
-static DEFAULT_IMAGE_HREF_RESOLVER: LazyLock<ImageHrefResolver<'static>> =
-    LazyLock::new(ImageHrefResolver::default);
 
 /// The default nesting limit when parsing.
 pub const DEFAULT_MAX_DEPTH: u32 = 1024;
@@ -140,12 +135,12 @@ impl Options {
 }
 
 /// Resolves the external resources a document refers to while it is parsed.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub struct Resolvers<'a> {
     /// Specifies the way `xlink:href` in `<image>` elements should be handled.
     ///
     /// Default: see type's documentation for details
-    pub image_href: &'a ImageHrefResolver<'a>,
+    pub image_href: ImageHrefResolver<'a>,
 
     /// Selects and loads the fonts used by text.
     ///
@@ -157,7 +152,7 @@ pub struct Resolvers<'a> {
 impl Default for Resolvers<'_> {
     fn default() -> Self {
         Resolvers {
-            image_href: &DEFAULT_IMAGE_HREF_RESOLVER,
+            image_href: ImageHrefResolver::default(),
             #[cfg(feature = "text")]
             font: &NoFonts,
         }

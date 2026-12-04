@@ -139,14 +139,16 @@ impl crate::Tree {
             max_depth: opt.max_depth,
             ..Options::default()
         };
-        let image_href = ImageHrefResolver {
-            resolve_data: Box::new(|a, b, c, d| (resolvers.image_href.resolve_data)(a, b, c, d)),
-            // External images should be ignored.
-            resolve_string: Box::new(|_, _, _| None),
-        };
         let nested_resolvers = Resolvers {
-            image_href: &image_href,
-            ..*resolvers
+            image_href: ImageHrefResolver {
+                resolve_data: Box::new(|a, b, c, d| {
+                    (resolvers.image_href.resolve_data)(a, b, c, d)
+                }),
+                // External images should be ignored.
+                resolve_string: Box::new(|_, _, _| None),
+            },
+            #[cfg(feature = "text")]
+            font: resolvers.font,
         };
 
         Self::from_data(data, &nested_opt, &nested_resolvers)

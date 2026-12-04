@@ -19,12 +19,11 @@ fn main() {
             },
         );
 
-    let image_href_resolver = usvg::ImageHrefResolver {
-        resolve_data,
-        resolve_string,
-    };
     let resolvers = usvg::Resolvers {
-        image_href: &image_href_resolver,
+        image_href: usvg::ImageHrefResolver {
+            resolve_data,
+            resolve_string,
+        },
         ..usvg::Resolvers::default()
     };
 
