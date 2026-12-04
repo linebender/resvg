@@ -796,8 +796,5 @@ fn hidden_shapes_do_not_extend_clip_path_bounds() {
         </svg>";
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
     let bounds = tree.clip_paths()[0].root().bounding_box().unwrap();
-    assert_eq!(
-        (bounds.x(), bounds.width(), bounds.height()),
-        (10.0, 12.0, 10.0)
-    );
+    assert_eq!(bounds, Rect::from_xywh(10.0, 0.0, 12.0, 10.0).unwrap());
 }

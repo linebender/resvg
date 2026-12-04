@@ -824,13 +824,14 @@ fn convert_path(
         return;
     }
 
-    let has_bbox = tiny_skia_path.bounds().width() > 0.0 && tiny_skia_path.bounds().height() > 0.0;
-    let mut fill = super::style::resolve_fill(node, has_bbox, state, cache);
-    let mut stroke = super::style::resolve_stroke(node, has_bbox, state, cache);
     let visibility: Visibility = node.find_attribute(AId::Visibility).unwrap_or_default();
     if state.parent_clip_path.is_some() && visibility != Visibility::Visible {
         return;
     }
+
+    let has_bbox = tiny_skia_path.bounds().width() > 0.0 && tiny_skia_path.bounds().height() > 0.0;
+    let mut fill = super::style::resolve_fill(node, has_bbox, state, cache);
+    let mut stroke = super::style::resolve_stroke(node, has_bbox, state, cache);
     let mut visible = visibility == Visibility::Visible;
     let rendering_mode: ShapeRendering = node
         .find_attribute(AId::ShapeRendering)
