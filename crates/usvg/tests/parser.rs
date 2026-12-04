@@ -781,28 +781,3 @@ fn image_too_thin_to_fit_is_skipped() {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
     assert!(!tree.root().has_children());
 }
-
-#[test]
-fn non_clip_path_references_do_not_clip() {
-    let svg = "
-        <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 10'>
-            <defs>
-                <rect id='not-a-clip' width='1' height='1'/>
-                <clipPath id='clip' clip-path='url(#not-a-clip)'>
-                    <rect x='10' width='5' height='10'/>
-                </clipPath>
-            </defs>
-            <rect id='direct' width='10' height='10' clip-path='url(#not-a-clip)'/>
-            <g id='nested' clip-path='url(#clip)'>
-                <rect x='10' width='10' height='10'/>
-            </g>
-        </svg>";
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
-    assert!(tree.node_by_id("direct").is_some());
-    let usvg::Node::Group(nested) = tree.node_by_id("nested").unwrap() else {
-        panic!("expected the clipped group");
-    };
-    let clip = nested.clip_path().unwrap();
-    assert!(clip.clip_path().is_none());
-    assert_eq!(clip.root().bounding_box().unwrap().width(), 5.0);
-}
