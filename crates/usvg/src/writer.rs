@@ -1461,6 +1461,16 @@ fn write_span(
         xml.write_svg_attribute(AId::FontVariant, "small-caps");
     }
 
+    if !span.font_features.is_empty() {
+        let settings = span
+            .font_features
+            .iter()
+            .map(|f| format!("'{}' {}", String::from_utf8_lossy(&f.tag), f.value))
+            .collect::<Vec<_>>()
+            .join(", ");
+        xml.write_svg_attribute(AId::FontFeatureSettings, &settings);
+    }
+
     write_text_paint_order(span.paint_order, inherited_paint_order, xml);
 
     if !span.apply_kerning {
