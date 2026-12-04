@@ -432,8 +432,6 @@ fn process(args: Args) -> Result<(), String> {
         image_rendering: args.image_rendering,
         default_size: usvg::Size::from_wh(args.default_width as f32, args.default_height as f32)
             .unwrap(),
-        image_href_resolver: usvg::ImageHrefResolver::default(),
-        font_resolver: &font_resolver,
         max_depth: usvg::DEFAULT_MAX_DEPTH,
         style_sheet,
     };
@@ -443,7 +441,12 @@ fn process(args: Args) -> Result<(), String> {
         InputFrom::File(ref path) => std::fs::read(path).map_err(|e| e.to_string()),
     }?;
 
-    let tree = usvg::Tree::from_data(&input_svg, &re_opt).map_err(|e| format!("{}", e))?;
+    let resolvers = usvg::Resolvers {
+        font: &font_resolver,
+        ..usvg::Resolvers::default()
+    };
+    let tree =
+        usvg::Tree::from_data(&input_svg, &re_opt, &resolvers).map_err(|e| format!("{}", e))?;
 
     let xml_opt = usvg::WriteOptions {
         id_prefix: args.id_prefix,

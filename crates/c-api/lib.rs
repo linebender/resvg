@@ -112,7 +112,7 @@ pub extern "C" fn resvg_init_log() {
 /// Also, contains a fonts database used during text to path conversion.
 /// The database is empty by default.
 pub struct resvg_options {
-    options: usvg::Options<'static>,
+    options: usvg::Options,
     #[cfg(feature = "text")]
     fontdb: std::sync::Arc<usvg::fontdb::Database>,
     #[cfg(feature = "text")]
@@ -134,17 +134,11 @@ pub extern "C" fn resvg_options_create() -> *mut resvg_options {
 }
 
 impl resvg_options {
-    fn usvg_options(&self) -> usvg::Options<'_> {
-        let opt = &self.options;
-        usvg::Options {
-            resources_dir: opt.resources_dir.clone(),
-            font_family: opt.font_family.clone(),
-            languages: opt.languages.clone(),
-            image_href_resolver: usvg::ImageHrefResolver::default(),
+    fn resolvers(&self) -> usvg::Resolvers<'_> {
+        usvg::Resolvers {
             #[cfg(feature = "text")]
-            font_resolver: &self.font_resolver,
-            style_sheet: opt.style_sheet.clone(),
-            ..*opt
+            font: &self.font_resolver,
+            ..usvg::Resolvers::default()
         }
     }
 
@@ -554,7 +548,7 @@ pub extern "C" fn resvg_parse_tree_from_file(
         Err(_) => return resvg_error::FILE_OPEN_FAILED as i32,
     };
 
-    let utree = usvg::Tree::from_data(&file_data, &raw_opt.usvg_options());
+    let utree = usvg::Tree::from_data(&file_data, &raw_opt.options, &raw_opt.resolvers());
 
     let utree = match utree {
         Ok(tree) => tree,
@@ -592,7 +586,7 @@ pub extern "C" fn resvg_parse_tree_from_data(
         &*opt
     };
 
-    let utree = usvg::Tree::from_data(data, &raw_opt.usvg_options());
+    let utree = usvg::Tree::from_data(data, &raw_opt.options, &raw_opt.resolvers());
 
     let utree = match utree {
         Ok(tree) => tree,

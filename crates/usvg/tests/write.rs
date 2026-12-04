@@ -30,11 +30,11 @@ fn resave_impl(name: &str, id_prefix: Option<String>, preserve_text: bool) {
     let input_svg = std::fs::read_to_string(format!("tests/files/{}.svg", name)).unwrap();
 
     let tree = {
-        let opt = usvg::Options {
-            font_resolver: &*GLOBAL_FONTS,
-            ..Default::default()
+        let resolvers = usvg::Resolvers {
+            font: &*GLOBAL_FONTS,
+            ..usvg::Resolvers::default()
         };
-        usvg::Tree::from_str(&input_svg, &opt).unwrap()
+        usvg::Tree::from_str(&input_svg, &usvg::Options::default(), &resolvers).unwrap()
     };
     let xml_opt = usvg::WriteOptions {
         id_prefix,

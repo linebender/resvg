@@ -10,7 +10,7 @@ use tiny_skia_path::PathBuilder;
 
 use super::svgtree::{self, AId, EId, FromValue, SvgNode};
 use super::units::{self, convert_length};
-use super::{Error, Options, marker};
+use super::{Error, Options, Resolvers, marker};
 use crate::parser::paint_server::process_paint;
 use crate::*;
 
@@ -31,7 +31,8 @@ pub struct State<'a> {
     /// Used only during nested `svg` size resolving.
     /// Width and height can be set independently.
     pub(crate) use_size: (Option<f32>, Option<f32>),
-    pub(crate) opt: &'a Options<'a>,
+    pub(crate) opt: &'a Options,
+    pub(crate) resolvers: &'a Resolvers<'a>,
 }
 
 pub struct Cache<'a> {
@@ -280,9 +281,13 @@ impl SvgColorExt for svgtypes::Color {
 ///
 /// - If `Document` doesn't have an SVG node - returns an empty tree.
 /// - If `Document` doesn't have a valid size - returns `Error::InvalidSize`.
-pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<Tree, Error> {
+pub(crate) fn convert_doc(
+    svg_doc: &svgtree::Document,
+    opt: &Options,
+    resolvers: &Resolvers,
+) -> Result<Tree, Error> {
     let svg = svg_doc.root_element();
-    let (size, restore_viewbox) = resolve_svg_size(&svg, opt);
+    let (size, restore_viewbox) = resolve_svg_size(&svg, opt, resolvers);
     let size = size?;
     let view_box = ViewBox {
         rect: svg
@@ -325,6 +330,7 @@ pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<
         view_box: view_box.rect,
         use_size: (None, None),
         opt,
+        resolvers,
     };
 
     let mut cache = Cache::new(svg_doc);
@@ -402,7 +408,11 @@ fn background_path(background_color: svgtypes::Color, area: Rect) -> Option<Path
     Some(path)
 }
 
-fn resolve_svg_size(svg: &SvgNode, opt: &Options) -> (Result<Size, Error>, bool) {
+fn resolve_svg_size(
+    svg: &SvgNode,
+    opt: &Options,
+    resolvers: &Resolvers,
+) -> (Result<Size, Error>, bool) {
     let mut state = State {
         parent_clip_path: None,
         context_element: None,
@@ -412,6 +422,7 @@ fn resolve_svg_size(svg: &SvgNode, opt: &Options) -> (Result<Size, Error>, bool)
         view_box: NonZeroRect::from_xywh(0.0, 0.0, 100.0, 100.0).unwrap(),
         use_size: (None, None),
         opt,
+        resolvers,
     };
 
     let def = Length::new(100.0, Unit::Percent);

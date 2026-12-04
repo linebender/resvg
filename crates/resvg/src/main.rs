@@ -30,11 +30,13 @@ where
 }
 
 fn process() -> Result<(), String> {
-    let cli_args = collect_args()
-        .map_err(|e| e.to_string())
-        .inspect_err(|_| println!("{}", HELP))?;
-    let font_resolver = font_resolver(&cli_args);
-    let args = parse_args(cli_args, &font_resolver).inspect_err(|_| println!("{}", HELP))?;
+    let args = match parse_args() {
+        Ok(args) => args,
+        Err(e) => {
+            println!("{}", HELP);
+            return Err(e);
+        }
+    };
 
     // Do not print warnings during bounding box queries.
     //
@@ -79,7 +81,11 @@ fn process() -> Result<(), String> {
     })?;
 
     let tree = timed(args.perf, "SVG Parsing", || {
-        usvg::Tree::from_xmltree(&xml_tree, &args.usvg).map_err(|e| e.to_string())
+        let resolvers = usvg::Resolvers {
+            font: &args.font_resolver,
+            ..usvg::Resolvers::default()
+        };
+        usvg::Tree::from_xmltree(&xml_tree, &args.usvg, &resolvers).map_err(|e| e.to_string())
     })?;
 
     if args.query_all {
@@ -455,7 +461,7 @@ fn list_fonts(args: &FontArgs) {
     }
 }
 
-struct Args<'a> {
+struct Args {
     in_svg: InputFrom,
     out_png: Option<OutputTo>,
     query_all: bool,
@@ -465,25 +471,15 @@ struct Args<'a> {
     export_area_drawing: bool,
     perf: bool,
     quiet: bool,
-    usvg: usvg::Options<'a>,
+    usvg: usvg::Options,
+    font_resolver: usvg::FontdbResolver,
     fit_to: FitTo,
     background: Option<svgtypes::Color>,
 }
 
-fn font_resolver(args: &CliArgs) -> usvg::FontdbResolver {
-    // Loading fonts is expensive, so only do it once text needs a font.
-    let font_args = args.fonts.clone();
-    let perf = args.perf;
-    usvg::FontdbResolver::new(move || {
-        timed(perf, "FontDB", || {
-            let mut fontdb = fontdb::Database::new();
-            load_fonts(&font_args, &mut fontdb);
-            fontdb
-        })
-    })
-}
+fn parse_args() -> Result<Args, String> {
+    let args = collect_args().map_err(|e| e.to_string())?;
 
-fn parse_args(args: CliArgs, font_resolver: &usvg::FontdbResolver) -> Result<Args<'_>, String> {
     if args.list_fonts {
         list_fonts(&args.fonts);
         std::process::exit(0);
@@ -576,6 +572,17 @@ fn parse_args(args: CliArgs, font_resolver: &usvg::FontdbResolver) -> Result<Arg
         None => None,
     };
 
+    // Loading fonts is expensive, so only do it once text needs a font.
+    let font_args = args.fonts.clone();
+    let perf = args.perf;
+    let font_resolver = usvg::FontdbResolver::new(move || {
+        timed(perf, "FontDB", || {
+            let mut fontdb = fontdb::Database::new();
+            load_fonts(&font_args, &mut fontdb);
+            fontdb
+        })
+    });
+
     let usvg = usvg::Options {
         resources_dir,
         dpi: args.dpi as f32,
@@ -589,8 +596,6 @@ fn parse_args(args: CliArgs, font_resolver: &usvg::FontdbResolver) -> Result<Arg
         text_rendering: args.text_rendering,
         image_rendering: args.image_rendering,
         default_size,
-        image_href_resolver: usvg::ImageHrefResolver::default(),
-        font_resolver,
         max_depth: DEFAULT_MAX_DEPTH,
         style_sheet,
     };
@@ -606,6 +611,7 @@ fn parse_args(args: CliArgs, font_resolver: &usvg::FontdbResolver) -> Result<Arg
         perf: args.perf,
         quiet: args.quiet,
         usvg,
+        font_resolver,
         fit_to,
         background: args.background,
     })

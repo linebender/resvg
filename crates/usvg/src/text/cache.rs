@@ -19,7 +19,7 @@ use super::layout::ResolvedFont;
 use crate::parser::OptionLog;
 use crate::{
     Font, FontData, FontKey, FontOpticalSizing, FontResolver, FontVariation, GlyphId, Image,
-    ImageKind, ImageRendering, Node, Options, Tree,
+    ImageKind, ImageRendering, Node, Options, Resolvers, Tree,
 };
 
 #[derive(Default)]
@@ -312,7 +312,7 @@ fn svg(font: &skrifa::Font, glyph_id: GlyphId) -> Option<Node> {
     // add a cache so we don't need to reparse the data every time.
     let svg_table = font.tables().svg().ok()?;
     let image_data = svg_table.glyph_data(glyph_id.into())?;
-    let tree = Tree::from_data(image_data, &Options::default()).ok()?;
+    let tree = Tree::from_data(image_data, &Options::default(), &Resolvers::default()).ok()?;
 
     // Twitter Color Emoji seems to always have one SVG record per glyph,
     // while Noto Color Emoji sometimes contains multiple ones. It's kind of hacky,
@@ -363,5 +363,10 @@ fn colr(font: &skrifa::Font, glyph_id: GlyphId) -> Option<Tree> {
     color_glyph.paint(&mut glyph_painter).ok()?;
     svg.end_element();
 
-    Tree::from_data(svg.end_document().as_bytes(), &Options::default()).ok()
+    Tree::from_data(
+        svg.end_document().as_bytes(),
+        &Options::default(),
+        &Resolvers::default(),
+    )
+    .ok()
 }

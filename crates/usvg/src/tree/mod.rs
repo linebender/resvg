@@ -1980,7 +1980,12 @@ mod tests {
     }
 
     fn parse(svg: &str) -> Tree {
-        Tree::from_str(svg, &crate::Options::default()).unwrap()
+        Tree::from_str(
+            svg,
+            &crate::Options::default(),
+            &crate::Resolvers::default(),
+        )
+        .unwrap()
     }
 
     #[test]

@@ -71,7 +71,6 @@ pub fn render_inner(name: &str, test_mode: TestMode) -> usize {
     let make_ref = std::env::var("MAKE_REF").is_ok();
 
     let opt = usvg::Options {
-        font_resolver: &*GLOBAL_FONTS,
         resources_dir: Some(
             std::path::PathBuf::from(&svg_path)
                 .parent()
@@ -83,7 +82,11 @@ pub fn render_inner(name: &str, test_mode: TestMode) -> usize {
 
     let tree = {
         let svg_data = std::fs::read(&svg_path).unwrap();
-        usvg::Tree::from_data(&svg_data, &opt).unwrap()
+        let resolvers = usvg::Resolvers {
+            font: &*GLOBAL_FONTS,
+            ..usvg::Resolvers::default()
+        };
+        usvg::Tree::from_data(&svg_data, &opt, &resolvers).unwrap()
     };
 
     let size;

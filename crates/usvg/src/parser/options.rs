@@ -1,6 +1,8 @@
 // Copyright 2018 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use std::sync::LazyLock;
+
 #[cfg(feature = "text")]
 use crate::{Font, FontData, FontKey, FontResolver};
 use crate::{ImageHrefResolver, ImageRendering, ShapeRendering, Size, TextRendering};
@@ -23,12 +25,15 @@ impl FontResolver for NoFonts {
     }
 }
 
+static DEFAULT_IMAGE_HREF_RESOLVER: LazyLock<ImageHrefResolver<'static>> =
+    LazyLock::new(ImageHrefResolver::default);
+
 /// The default nesting limit when parsing.
 pub const DEFAULT_MAX_DEPTH: u32 = 1024;
 
 /// Processing options.
-#[derive(Debug)]
-pub struct Options<'a> {
+#[derive(Clone, Debug)]
+pub struct Options {
     /// Directory that will be used during relative paths resolving.
     ///
     /// Expected to be the same as the directory that contains the SVG file,
@@ -94,16 +99,6 @@ pub struct Options<'a> {
     /// Default: `(100, 100)`
     pub default_size: Size,
 
-    /// Specifies the way `xlink:href` in `<image>` elements should be handled.
-    ///
-    /// Default: see type's documentation for details
-    pub image_href_resolver: ImageHrefResolver<'a>,
-
-    /// Selects and loads the fonts used by text.
-    ///
-    /// Default: a resolver without any fonts.
-    #[cfg(feature = "text")]
-    pub font_resolver: &'a dyn FontResolver,
     /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
     /// certain attributes.
     pub style_sheet: Option<String>,
@@ -113,8 +108,8 @@ pub struct Options<'a> {
     pub max_depth: u32,
 }
 
-impl Default for Options<'_> {
-    fn default() -> Options<'static> {
+impl Default for Options {
+    fn default() -> Options {
         Options {
             resources_dir: None,
             dpi: 96.0,
@@ -126,16 +121,13 @@ impl Default for Options<'_> {
             text_rendering: TextRendering::default(),
             image_rendering: ImageRendering::default(),
             default_size: Size::from_wh(100.0, 100.0).unwrap(),
-            image_href_resolver: ImageHrefResolver::default(),
-            #[cfg(feature = "text")]
-            font_resolver: &NoFonts,
             style_sheet: None,
             max_depth: DEFAULT_MAX_DEPTH,
         }
     }
 }
 
-impl Options<'_> {
+impl Options {
     /// Converts a relative path into absolute relative to the SVG file itself.
     ///
     /// If `Options::resources_dir` is not set, returns itself.
@@ -143,6 +135,31 @@ impl Options<'_> {
         match self.resources_dir {
             Some(ref dir) => dir.join(rel_path),
             None => rel_path.into(),
+        }
+    }
+}
+
+/// Resolves the external resources a document refers to while it is parsed.
+#[derive(Clone, Copy, Debug)]
+pub struct Resolvers<'a> {
+    /// Specifies the way `xlink:href` in `<image>` elements should be handled.
+    ///
+    /// Default: see type's documentation for details
+    pub image_href: &'a ImageHrefResolver<'a>,
+
+    /// Selects and loads the fonts used by text.
+    ///
+    /// Default: a resolver without any fonts.
+    #[cfg(feature = "text")]
+    pub font: &'a dyn FontResolver,
+}
+
+impl Default for Resolvers<'_> {
+    fn default() -> Self {
+        Resolvers {
+            image_href: &DEFAULT_IMAGE_HREF_RESOLVER,
+            #[cfg(feature = "text")]
+            font: &NoFonts,
         }
     }
 }
