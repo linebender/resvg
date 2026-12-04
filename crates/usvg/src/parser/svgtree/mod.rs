@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 use std::str::FromStr;
 
+mod css;
 #[rustfmt::skip] mod names;
 mod parse;
 mod text;

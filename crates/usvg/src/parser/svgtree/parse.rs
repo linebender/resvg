@@ -4,9 +4,9 @@
 use std::collections::{HashMap, HashSet};
 
 use roxmltree::Error;
-use simplecss::Declaration;
 use svgtypes::FontShorthand;
 
+use super::css::{self, Declaration, StyleSheet};
 use super::{AId, Attribute, Document, EId, NodeData, NodeId, NodeKind, ShortRange, SvgNode};
 
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
@@ -145,7 +145,7 @@ fn parse_xml_node_children<'input>(
     parent: roxmltree::Node<'_, 'input>,
     origin: roxmltree::Node,
     parent_id: NodeId,
-    style_sheet: &simplecss::StyleSheet,
+    style_sheet: &StyleSheet,
     ignore_ids: bool,
     depth: u32,
     max_depth: u32,
@@ -173,7 +173,7 @@ fn parse_xml_node<'input>(
     node: roxmltree::Node<'_, 'input>,
     origin: roxmltree::Node,
     parent_id: NodeId,
-    style_sheet: &simplecss::StyleSheet,
+    style_sheet: &StyleSheet,
     ignore_ids: bool,
     depth: u32,
     max_depth: u32,
@@ -234,7 +234,7 @@ pub(crate) fn parse_svg_element<'input>(
     xml_node: roxmltree::Node<'_, 'input>,
     parent_id: NodeId,
     tag_name: EId,
-    style_sheet: &simplecss::StyleSheet,
+    style_sheet: &StyleSheet,
     ignore_ids: bool,
     doc: &mut Document<'input>,
 ) -> Result<NodeId, Error> {
@@ -349,7 +349,7 @@ pub(crate) fn parse_svg_element<'input>(
 
     // Apply CSS.
     for rule in &style_sheet.rules {
-        if rule.selector.matches(&XmlNode(xml_node)) {
+        if rule.selector.matches(xml_node) {
             for declaration in &rule.declarations {
                 write_declaration(
                     declaration,
@@ -396,7 +396,7 @@ fn write_declarations<'a, 'input>(
     storage: fn(&'a str) -> roxmltree::StringStorage<'input>,
     insert: &mut impl FnMut(AId, roxmltree::StringStorage<'input>, bool),
 ) {
-    for declaration in simplecss::DeclarationTokenizer::from(text) {
+    for declaration in css::parse_declarations(text) {
         write_declaration(&declaration, storage, insert);
     }
 }
@@ -456,7 +456,7 @@ fn write_declaration<'a, 'input>(
                 declaration.value
             );
         }
-    } else if let Some(aid) = AId::from_str(declaration.name) {
+    } else if let Some(aid) = AId::from_str(&declaration.name) {
         // Parse only the presentation attributes.
         if aid.is_presentation() {
             insert(aid, storage(val), imp);
@@ -617,7 +617,7 @@ fn parse_svg_use_element<'input>(
     node: roxmltree::Node<'_, 'input>,
     origin: roxmltree::Node,
     parent_id: NodeId,
-    style_sheet: &simplecss::StyleSheet,
+    style_sheet: &StyleSheet,
     depth: u32,
     max_depth: u32,
     doc: &mut Document<'input>,
@@ -710,11 +710,8 @@ fn style_texts(xml: &roxmltree::Document) -> Vec<String> {
         .collect()
 }
 
-fn resolve_css<'a>(
-    style_texts: &'a [String],
-    style_sheet: Option<&'a str>,
-) -> simplecss::StyleSheet<'a> {
-    let mut sheet = simplecss::StyleSheet::new();
+fn resolve_css<'a>(style_texts: &'a [String], style_sheet: Option<&'a str>) -> StyleSheet<'a> {
+    let mut sheet = StyleSheet::default();
 
     // Injected style sheets do not override internal ones (we mimic the logic of rsvg-convert),
     // so we need to parse it first.
@@ -727,37 +724,6 @@ fn resolve_css<'a>(
     }
 
     sheet
-}
-
-struct XmlNode<'a, 'input: 'a>(roxmltree::Node<'a, 'input>);
-
-impl simplecss::Element for XmlNode<'_, '_> {
-    fn parent_element(&self) -> Option<Self> {
-        self.0.parent_element().map(XmlNode)
-    }
-
-    fn prev_sibling_element(&self) -> Option<Self> {
-        self.0.prev_sibling_element().map(XmlNode)
-    }
-
-    fn has_local_name(&self, local_name: &str) -> bool {
-        self.0.tag_name().name() == local_name
-    }
-
-    fn attribute_matches(&self, local_name: &str, operator: simplecss::AttributeOperator) -> bool {
-        match self.0.attribute(local_name) {
-            Some(value) => operator.matches(value),
-            None => false,
-        }
-    }
-
-    fn pseudo_class_matches(&self, class: simplecss::PseudoClass) -> bool {
-        match class {
-            simplecss::PseudoClass::FirstChild => self.prev_sibling_element().is_none(),
-            // TODO: lang
-            _ => false, // Since we are querying a static SVG we can ignore other pseudo-classes.
-        }
-    }
 }
 
 fn find_circular_references(doc: &Document) -> HashSet<(NodeId, AId)> {
