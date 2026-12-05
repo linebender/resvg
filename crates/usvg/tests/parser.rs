@@ -783,6 +783,23 @@ fn image_too_thin_to_fit_is_skipped() {
 }
 
 #[test]
+fn hidden_shapes_do_not_extend_clip_path_bounds() {
+    let svg = "
+        <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 20'>
+            <defs>
+                <clipPath id='clip'>
+                    <rect width='40' height='20' visibility='hidden'/>
+                    <rect x='10' width='12' height='10'/>
+                </clipPath>
+            </defs>
+            <rect width='40' height='20' clip-path='url(#clip)'/>
+        </svg>";
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+    let bounds = tree.clip_paths()[0].root().bounding_box().unwrap();
+    assert_eq!(bounds, Rect::from_xywh(10.0, 0.0, 12.0, 10.0).unwrap());
+}
+
+#[test]
 fn unresolved_filter_reference_preserves_the_source_graphic() {
     let svg = "
         <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 10'>

@@ -431,8 +431,10 @@ use crate::render;
 #[test] fn masking_clipPath_circle_shorthand() { assert_eq!(render("tests/masking/clipPath/circle-shorthand"), 0); }
 #[test] fn masking_clipPath_clip_path_on_child_with_transform() { assert_eq!(render("tests/masking/clipPath/clip-path-on-child-with-transform"), 0); }
 #[test] fn masking_clipPath_clip_path_on_child() { assert_eq!(render("tests/masking/clipPath/clip-path-on-child"), 0); }
+#[test] fn masking_clipPath_clip_path_on_children_referencing_a_non_clipPath_element() { assert_eq!(render("tests/masking/clipPath/clip-path-on-children-referencing-a-non-clipPath-element"), 0); }
 #[test] fn masking_clipPath_clip_path_on_children() { assert_eq!(render("tests/masking/clipPath/clip-path-on-children"), 0); }
 #[test] fn masking_clipPath_clip_path_on_self_2() { assert_eq!(render("tests/masking/clipPath/clip-path-on-self-2"), 0); }
+#[test] fn masking_clipPath_clip_path_on_self_referencing_a_non_clipPath_element() { assert_eq!(render("tests/masking/clipPath/clip-path-on-self-referencing-a-non-clipPath-element"), 0); }
 #[test] fn masking_clipPath_clip_path_on_self() { assert_eq!(render("tests/masking/clipPath/clip-path-on-self"), 0); }
 #[test] fn masking_clipPath_clip_path_with_transform_on_text() { assert_eq!(render("tests/masking/clipPath/clip-path-with-transform-on-text"), 0); }
 #[test] fn masking_clipPath_clip_path_with_transform() { assert_eq!(render("tests/masking/clipPath/clip-path-with-transform"), 0); }
@@ -472,6 +474,7 @@ use crate::render;
 #[test] fn masking_clipPath_recursive_on_child() { assert_eq!(render("tests/masking/clipPath/recursive-on-child"), 0); }
 #[test] fn masking_clipPath_recursive_on_self() { assert_eq!(render("tests/masking/clipPath/recursive-on-self"), 0); }
 #[test] fn masking_clipPath_recursive() { assert_eq!(render("tests/masking/clipPath/recursive"), 0); }
+#[test] fn masking_clipPath_reference_to_a_non_clipPath_element() { assert_eq!(render("tests/masking/clipPath/reference-to-a-non-clipPath-element"), 0); }
 #[test] fn masking_clipPath_same_clip_path_on_multiple_children() { assert_eq!(render("tests/masking/clipPath/same-clip-path-on-multiple-children"), 0); }
 #[test] fn masking_clipPath_self_recursive() { assert_eq!(render("tests/masking/clipPath/self-recursive"), 0); }
 #[test] fn masking_clipPath_simple_case() { assert_eq!(render("tests/masking/clipPath/simple-case"), 0); }
@@ -1458,7 +1461,9 @@ use crate::render;
 #[test] fn text_baseline_shift_nested_super() { assert_eq!(render("tests/text/baseline-shift/nested-super"), 0); }
 #[test] fn text_baseline_shift_nested_with_baseline_1() { assert_eq!(render("tests/text/baseline-shift/nested-with-baseline-1"), 0); }
 #[test] fn text_baseline_shift_nested_with_baseline_2() { assert_eq!(render("tests/text/baseline-shift/nested-with-baseline-2"), 0); }
+#[test] fn text_baseline_shift_sub_without_OS2_table() { assert_eq!(render("tests/text/baseline-shift/sub-without-OS2-table"), 0); }
 #[test] fn text_baseline_shift_sub() { assert_eq!(render("tests/text/baseline-shift/sub"), 0); }
+#[test] fn text_baseline_shift_super_without_OS2_table() { assert_eq!(render("tests/text/baseline-shift/super-without-OS2-table"), 0); }
 #[test] fn text_baseline_shift_super() { assert_eq!(render("tests/text/baseline-shift/super"), 0); }
 #[test] fn text_baseline_shift_with_rotate() { assert_eq!(render("tests/text/baseline-shift/with-rotate"), 0); }
 #[test] fn text_color_font_cbdt() { assert_eq!(render("tests/text/color-font/cbdt"), 0); }

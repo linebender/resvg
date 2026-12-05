@@ -14,11 +14,6 @@ pub(crate) fn convert(
     object_bbox: &dyn Fn() -> Option<NonZeroRect>,
     cache: &mut converter::Cache,
 ) -> Option<Arc<ClipPath>> {
-    // A `clip-path` attribute must reference a `clipPath` element.
-    if node.tag_name() != Some(EId::ClipPath) {
-        return None;
-    }
-
     // The whole clip path should be ignored when a transform is invalid.
     let mut transform = resolve_clip_path_transform(node, state)?;
 
@@ -53,7 +48,10 @@ pub(crate) fn convert(
 
     // Resolve linked clip path.
     let mut clip_path = None;
-    if let Some(link) = node.attribute::<SvgNode>(AId::ClipPath) {
+    if let Some(link) = node
+        .attribute::<SvgNode>(AId::ClipPath)
+        .filter(|link| link.tag_name() == Some(EId::ClipPath))
+    {
         clip_path = convert(link, state, object_bbox, cache);
 
         // Linked `clipPath` must be valid.
