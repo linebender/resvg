@@ -20,3 +20,9 @@ Roboto Flex (Variable Font)
 1. Download: https://github.com/googlefonts/roboto-flex/raw/main/fonts/RobotoFlex%5BGRAD%2CXOPQ%2CXTRA%2CYOPQ%2CYTAS%2CYTDE%2CYTFI%2CYTLC%2CYTUC%2Copsz%2Cslnt%2Cwdth%2Cwght%5D.ttf
 2. Run `pyftsubset RobotoFlex*.ttf --unicodes="U+0020-007E" --layout-features='*' --output-file=RobotoFlex.subset.ttf`
 3. Copy OFL license from https://github.com/googlefonts/roboto-flex/blob/main/OFL.txt
+
+Noto Sans No OS2
+1. Run `pyftsubset NotoSans-Regular.ttf --text="Text " --name-IDs='*' --recalc-bounds --output-file=NotoSansNoOS2.subset.ttf`
+2. Delete the `OS/2` table (`del font["OS/2"]` in fontTools) so the font has no subscript and superscript metrics.
+3. Rename the family in the `name` table (IDs 1, 3, 4 and 6) to "Noto Sans No OS2" / "NotoSansNoOS2" (so that
+it does not shadow Noto Sans in tests).

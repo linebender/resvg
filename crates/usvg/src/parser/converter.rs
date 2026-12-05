@@ -763,7 +763,10 @@ pub(crate) fn convert_group(
     // But `clip-path` can.
 
     let mut clip_path = None;
-    if let Some(link) = node.attribute::<SvgNode>(AId::ClipPath) {
+    if let Some(link) = node
+        .attribute::<SvgNode>(AId::ClipPath)
+        .filter(|link| link.tag_name() == Some(EId::ClipPath))
+    {
         clip_path = super::clippath::convert(link, state, &object_bbox, cache);
         if clip_path.is_none() {
             return None;
@@ -843,10 +846,14 @@ fn convert_path(
         return;
     }
 
+    let visibility: Visibility = node.find_attribute(AId::Visibility).unwrap_or_default();
+    if state.parent_clip_path.is_some() && visibility != Visibility::Visible {
+        return;
+    }
+
     let has_bbox = tiny_skia_path.bounds().width() > 0.0 && tiny_skia_path.bounds().height() > 0.0;
     let mut fill = super::style::resolve_fill(node, has_bbox, state, cache);
     let mut stroke = super::style::resolve_stroke(node, has_bbox, state, cache);
-    let visibility: Visibility = node.find_attribute(AId::Visibility).unwrap_or_default();
     let mut visible = visibility == Visibility::Visible;
     let rendering_mode: ShapeRendering = node
         .find_attribute(AId::ShapeRendering)
