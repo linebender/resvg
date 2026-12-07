@@ -829,7 +829,8 @@ fn hidden_shapes_do_not_extend_clip_path_bounds() {
             </defs>
             <rect width='40' height='20' clip-path='url(#clip)'/>
         </svg>";
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     let bounds = tree.clip_paths()[0].root().bounding_box().unwrap();
     assert_eq!(bounds, Rect::from_xywh(10.0, 0.0, 12.0, 10.0).unwrap());
 }
