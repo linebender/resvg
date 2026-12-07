@@ -14,6 +14,11 @@ workspace = "../.."
 name = "resvg"
 required-features = ["svgz", "text", "system-fonts", "memmap-fonts"]
 
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
+required-features = ["svgz", "system-fonts", "raster-images"]
+
 [dependencies]
 filtra = "0.1.0"
 gif = { version = "0.14.1", optional = true }
@@ -37,10 +42,12 @@ svgz = ["usvg/svgz"]
 # Enables SVG Text support.
 # Adds around 400KiB to your binary.
 text = ["usvg/text"]
-# Enables system fonts loading (only for `text`).
-system-fonts = ["usvg/system-fonts"]
-# Enables font files memmaping for faster loading (only for `text`).
-memmap-fonts = ["usvg/memmap-fonts"]
+# Enables `FontdbResolver`, a font resolver based on `fontdb`.
+fontdb = ["text", "usvg/fontdb"]
+# Enables `fontdb` with system fonts loading.
+system-fonts = ["fontdb", "usvg/system-fonts"]
+# Enables `fontdb` with font files memmaping for faster loading.
+memmap-fonts = ["fontdb", "usvg/memmap-fonts"]
 # Enables decoding and rendering of raster images.
 # When disabled, `image` elements with SVG data will still be rendered.
 # Adds around 200KiB to your binary.

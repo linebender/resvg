@@ -9,17 +9,22 @@ fn main() {
     }
 
     let tree = {
-        let mut opt = usvg::Options {
+        let opt = usvg::Options {
             // Get file's absolute directory.
             resources_dir: std::fs::canonicalize(&args[1])
                 .ok()
                 .and_then(|p| p.parent().map(|p| p.to_path_buf())),
             ..usvg::Options::default()
         };
-        opt.fontdb_mut().load_system_fonts();
+
+        let font_resolver = usvg::FontdbResolver::system();
+        let resolvers = usvg::Resolvers {
+            font: &font_resolver,
+            ..usvg::Resolvers::default()
+        };
 
         let svg_data = std::fs::read(&args[1]).unwrap();
-        usvg::Tree::from_data(&svg_data, &opt).unwrap()
+        usvg::Tree::from_data(&svg_data, &opt, &resolvers).unwrap()
     };
 
     let pixmap_size = tree.size().to_int_size();

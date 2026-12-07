@@ -1,11 +1,9 @@
 // Copyright 2023 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use std::sync::Arc;
-
 use once_cell::sync::Lazy;
 
-static GLOBAL_FONTDB: Lazy<Arc<usvg::fontdb::Database>> = Lazy::new(|| {
+static GLOBAL_FONTS: Lazy<usvg::FontdbResolver> = Lazy::new(|| {
     let mut fontdb = usvg::fontdb::Database::new();
     fontdb.load_fonts_dir("../resvg/tests/fonts");
     fontdb.set_serif_family("Noto Serif");
@@ -13,7 +11,7 @@ static GLOBAL_FONTDB: Lazy<Arc<usvg::fontdb::Database>> = Lazy::new(|| {
     fontdb.set_cursive_family("Yellowtail");
     fontdb.set_fantasy_family("Sedgwick Ave Display");
     fontdb.set_monospace_family("Noto Mono");
-    Arc::new(fontdb)
+    usvg::FontdbResolver::new(move || fontdb)
 });
 
 fn resave(name: &str) {
@@ -32,11 +30,11 @@ fn resave_impl(name: &str, id_prefix: Option<String>, preserve_text: bool) {
     let input_svg = std::fs::read_to_string(format!("tests/files/{}.svg", name)).unwrap();
 
     let tree = {
-        let opt = usvg::Options {
-            fontdb: GLOBAL_FONTDB.clone(),
-            ..Default::default()
+        let resolvers = usvg::Resolvers {
+            font: &*GLOBAL_FONTS,
+            ..usvg::Resolvers::default()
         };
-        usvg::Tree::from_str(&input_svg, &opt).unwrap()
+        usvg::Tree::from_str(&input_svg, &usvg::Options::default(), &resolvers).unwrap()
     };
     let xml_opt = usvg::WriteOptions {
         id_prefix,

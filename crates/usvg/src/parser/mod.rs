@@ -21,7 +21,7 @@ mod text;
 #[cfg(feature = "text")]
 pub(crate) use converter::Cache;
 pub use image::{ImageHrefDataResolverFn, ImageHrefResolver, ImageHrefStringResolverFn};
-pub use options::{DEFAULT_MAX_DEPTH, Options};
+pub use options::{DEFAULT_MAX_DEPTH, Options, Resolvers};
 #[cfg(feature = "writer")]
 pub(crate) use svgtree::{AId, EId};
 
@@ -102,27 +102,31 @@ impl crate::Tree {
     /// Parses `Tree` from an SVG data.
     ///
     /// Can contain an SVG string or a gzip compressed data.
-    pub fn from_data(data: &[u8], opt: &Options) -> Result<Self, Error> {
+    pub fn from_data(data: &[u8], opt: &Options, resolvers: &Resolvers) -> Result<Self, Error> {
         if data.starts_with(&[0x1f, 0x8b]) {
             #[cfg(feature = "svgz")]
             {
                 let data = decompress_svgz(data)?;
                 let text = std::str::from_utf8(&data).map_err(|_| Error::NotAnUtf8Str)?;
-                Self::from_str(text, opt)
+                Self::from_str(text, opt, resolvers)
             }
 
             #[cfg(not(feature = "svgz"))]
             Err(Error::SvgzFeatureNotEnabled)
         } else {
             let text = std::str::from_utf8(data).map_err(|_| Error::NotAnUtf8Str)?;
-            Self::from_str(text, opt)
+            Self::from_str(text, opt, resolvers)
         }
     }
 
     /// Similar to the `from_data` method, except that it ignores all `image` elements linking to
     /// external files, as required by the SVG specification when SVG files are loaded
     /// for `<image href="..." />` tags.
-    pub fn from_data_nested(data: &[u8], opt: &Options) -> Result<Self, Error> {
+    pub fn from_data_nested(
+        data: &[u8],
+        opt: &Options,
+        resolvers: &Resolvers,
+    ) -> Result<Self, Error> {
         let nested_opt = Options {
             resources_dir: None,
             dpi: opt.dpi,
@@ -132,32 +136,26 @@ impl crate::Tree {
             text_rendering: opt.text_rendering,
             image_rendering: opt.image_rendering,
             default_size: opt.default_size,
-            image_href_resolver: ImageHrefResolver {
-                resolve_data: Box::new(|a, b, c| (opt.image_href_resolver.resolve_data)(a, b, c)),
-                // External images should be ignored.
-                resolve_string: Box::new(|_, _| None),
-            },
-            // In the referenced SVG, we start with the unmodified user-provided
-            // fontdb, not the one from the cache.
-            #[cfg(feature = "text")]
-            fontdb: opt.fontdb.clone(),
-            // Can't clone the resolver, so we create a new one that forwards to it.
-            #[cfg(feature = "text")]
-            font_resolver: crate::FontResolver {
-                select_font: Box::new(|font, db| (opt.font_resolver.select_font)(font, db)),
-                select_fallback: Box::new(|c, used_fonts, db| {
-                    (opt.font_resolver.select_fallback)(c, used_fonts, db)
-                }),
-            },
             max_depth: opt.max_depth,
             ..Options::default()
         };
+        let nested_resolvers = Resolvers {
+            image_href: ImageHrefResolver {
+                resolve_data: Box::new(|a, b, c, d| {
+                    (resolvers.image_href.resolve_data)(a, b, c, d)
+                }),
+                // External images should be ignored.
+                resolve_string: Box::new(|_, _, _| None),
+            },
+            #[cfg(feature = "text")]
+            font: resolvers.font,
+        };
 
-        Self::from_data(data, &nested_opt)
+        Self::from_data(data, &nested_opt, &nested_resolvers)
     }
 
     /// Parses `Tree` from an SVG string.
-    pub fn from_str(text: &str, opt: &Options) -> Result<Self, Error> {
+    pub fn from_str(text: &str, opt: &Options, resolvers: &Resolvers) -> Result<Self, Error> {
         let xml_opt = roxmltree::ParsingOptions {
             allow_dtd: true,
             ..Default::default()
@@ -171,13 +169,17 @@ impl crate::Tree {
             svgtree::Document::parse_tree(&xml, opt.style_sheet.as_deref(), opt.max_depth)?
         };
 
-        self::converter::convert_doc(&doc, opt)
+        self::converter::convert_doc(&doc, opt, resolvers)
     }
 
     /// Parses `Tree` from `roxmltree::Document`.
-    pub fn from_xmltree(doc: &roxmltree::Document, opt: &Options) -> Result<Self, Error> {
+    pub fn from_xmltree(
+        doc: &roxmltree::Document,
+        opt: &Options,
+        resolvers: &Resolvers,
+    ) -> Result<Self, Error> {
         let doc = svgtree::Document::parse_tree(doc, opt.style_sheet.as_deref(), opt.max_depth)?;
-        self::converter::convert_doc(&doc, opt)
+        self::converter::convert_doc(&doc, opt, resolvers)
     }
 }
 
