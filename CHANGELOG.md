@@ -8,6 +8,13 @@ This changelog also contains important changes in dependencies.
 
 ## [Unreleased]
 
+### Fixed
+
+- Filters on rotated or skewed elements were off by up to a pixel: the filter layer now stays aligned
+  with user space, and its bounds are rounded out as in Skia.
+- A filter on a nearly 90° skew allocated gigabytes (since 0.49): as in Skia, such a layer now gets
+  fewer pixels instead.
+
 ## [0.51.0] 2026-12-07
 
 This release has an MSRV of 1.89.0 for `usvg` and `resvg` and the C API.
