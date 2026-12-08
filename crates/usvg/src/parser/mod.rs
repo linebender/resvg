@@ -139,11 +139,10 @@ impl crate::Tree {
             max_depth: opt.max_depth,
             ..Options::default()
         };
+        let resolve_data = &resolvers.image_href.resolve_data;
         let nested_resolvers = Resolvers {
             image_href: ImageHrefResolver {
-                resolve_data: Box::new(|a, b, c, d| {
-                    (resolvers.image_href.resolve_data)(a, b, c, d)
-                }),
+                resolve_data: Box::new(move |a, b, c, d| resolve_data(a, b, c, d)),
                 // External images should be ignored.
                 resolve_string: Box::new(|_, _, _| None),
             },

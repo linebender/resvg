@@ -71,7 +71,7 @@ impl std::fmt::Debug for FontData {
 ///
 /// Fonts are only requested once text needs them, so a resolver can defer
 /// expensive work like loading system fonts until then.
-pub trait FontResolver: Send + Sync {
+pub trait FontResolver {
     /// Selects the face to use for a font specification.
     ///
     /// If this returns `None`, text using `font` is not rendered.
