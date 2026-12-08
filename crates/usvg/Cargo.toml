@@ -37,7 +37,7 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 imagesize = "0.15.0" # raster images size detection
 kurbo = "0.13.0" # Bezier curves utils
 roxmltree = "0.21.1"
-simplecss = "0.2"
+cssparser = { version = "0.38", default-features = false }
 siphasher = "1.0" # perfect hash implementation
 
 # text
