@@ -11,9 +11,9 @@
 #define RESVG_QT_H
 
 #define RESVG_QT_MAJOR_VERSION 0
-#define RESVG_QT_MINOR_VERSION 49
+#define RESVG_QT_MINOR_VERSION 51
 #define RESVG_QT_PATCH_VERSION 0
-#define RESVG_QT_VERSION "0.49.0"
+#define RESVG_QT_VERSION "0.51.0"
 
 #include <cmath>
 

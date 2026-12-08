@@ -1,10 +1,10 @@
 [package]
 name = "resvg-capi"
-version = "0.49.0"
+version = "0.51.0"
 keywords = ["svg", "render", "raster", "c-api"]
 license.workspace = true
 edition = "2024"
-rust-version = "1.85.0"
+rust-version = "1.89.0"
 workspace = "../.."
 
 [lib]
@@ -22,11 +22,11 @@ default = ["svgz", "text", "system-fonts", "memmap-fonts", "raster-images"]
 svgz = ["resvg/svgz"]
 # enables SVG Text support
 # adds around 500KiB to your binary
-text = ["resvg/text"]
-# enables system fonts loading (only for `text`)
-system-fonts = ["resvg/system-fonts"]
-# enables font files memmaping for faster loading (only for `text`)
-memmap-fonts = ["resvg/memmap-fonts"]
+text = ["resvg/text", "resvg/fontdb"]
+# enables `text` with system fonts loading
+system-fonts = ["text", "resvg/system-fonts"]
+# enables `text` with font files memmaping for faster loading
+memmap-fonts = ["text", "resvg/memmap-fonts"]
 raster-images = ["resvg/raster-images"]
 capi = []
 

@@ -60,21 +60,20 @@ pub(crate) fn resolve_fill(
     }
 
     let mut sub_opacity = Opacity::ONE;
-    let (paint, context_element) =
-        if let Some(n) = node.ancestors().find(|n| n.has_attribute(AId::Fill)) {
-            let value: &str = n.attribute(AId::Fill)?;
-            convert_paint(
-                node,
-                value,
-                AId::Fill,
-                has_bbox,
-                state,
-                &mut sub_opacity,
-                cache,
-            )?
-        } else {
-            (Paint::Color(Color::black()), None)
-        };
+    let (paint, context_element) = if node.ancestors().any(|n| n.has_attribute(AId::Fill)) {
+        let value: &str = node.find_attribute(AId::Fill)?;
+        convert_paint(
+            node,
+            value,
+            AId::Fill,
+            has_bbox,
+            state,
+            &mut sub_opacity,
+            cache,
+        )?
+    } else {
+        (Paint::Color(Color::black()), None)
+    };
 
     let fill_opacity = node
         .find_attribute::<Opacity>(AId::FillOpacity)
@@ -100,22 +99,16 @@ pub(crate) fn resolve_stroke(
     }
 
     let mut sub_opacity = Opacity::ONE;
-    let (paint, context_element) =
-        if let Some(n) = node.ancestors().find(|n| n.has_attribute(AId::Stroke)) {
-            let value: &str = n.attribute(AId::Stroke)?;
-
-            convert_paint(
-                node,
-                value,
-                AId::Stroke,
-                has_bbox,
-                state,
-                &mut sub_opacity,
-                cache,
-            )?
-        } else {
-            return None;
-        };
+    let value: &str = node.find_attribute(AId::Stroke)?;
+    let (paint, context_element) = convert_paint(
+        node,
+        value,
+        AId::Stroke,
+        has_bbox,
+        state,
+        &mut sub_opacity,
+        cache,
+    )?;
 
     let width = node.resolve_valid_length(AId::StrokeWidth, state, 1.0)?;
 
@@ -141,6 +134,45 @@ pub(crate) fn resolve_stroke(
     };
 
     Some(stroke)
+}
+
+pub(crate) fn calibrate_path_dashes(
+    node: SvgNode,
+    path: &tiny_skia_path::Path,
+    stroke: &mut Stroke,
+) {
+    let Some(dashes) = &mut stroke.dasharray else {
+        return;
+    };
+    let Some(author_length) = super::shapes::author_path_length(node) else {
+        return;
+    };
+
+    let length = super::shapes::path_length(path);
+
+    if author_length == 0.0 {
+        // Every non-zero dash and gap becomes infinite, so the first one decides whether
+        // the rest of each subpath is painted. A gap longer than the whole path stands in
+        // for an infinite one. The offset becomes infinite as well, which leaves the dash
+        // pattern undefined, so it is ignored.
+        stroke.dashoffset = 0.0;
+        if dashes
+            .iter()
+            .position(|d| *d > 0.0)
+            .is_some_and(|i| i % 2 == 1)
+        {
+            *dashes = vec![0.0, (length + 1.0) as f32];
+        } else {
+            stroke.dasharray = None;
+        }
+        return;
+    }
+
+    let scale = length / f64::from(author_length);
+    for dash in dashes {
+        *dash = (f64::from(*dash) * scale) as f32;
+    }
+    stroke.dashoffset = (f64::from(stroke.dashoffset) * scale) as f32;
 }
 
 fn convert_paint(

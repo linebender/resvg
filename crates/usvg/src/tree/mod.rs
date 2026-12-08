@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 pub use strict_num::{self, ApproxEqUlps, NonZeroPositiveF32, NormalizedF32, PositiveF32};
 
+pub use filtra_types;
 pub use tiny_skia_path;
 
 pub use self::geom::*;
@@ -264,6 +265,17 @@ impl Display for BlendMode {
     }
 }
 
+/// A color interpolation mode.
+///
+/// The default is `ColorInterpolation::LinearRGB`.
+#[allow(missing_docs)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum ColorInterpolation {
+    SRGB,
+    #[default]
+    LinearRGB,
+}
+
 /// A spread method.
 ///
 /// `spreadMethod` attribute in the SVG.
@@ -288,6 +300,7 @@ pub struct BaseGradient {
     pub(crate) units: Units, // used only during parsing
     pub(crate) transform: Transform,
     pub(crate) spread_method: SpreadMethod,
+    pub(crate) color_interpolation: ColorInterpolation,
     pub(crate) stops: Vec<Stop>,
 }
 
@@ -312,6 +325,11 @@ impl BaseGradient {
     /// `spreadMethod` in SVG.
     pub fn spread_method(&self) -> SpreadMethod {
         self.spread_method
+    }
+
+    /// The color space stop colors are interpolated in.
+    pub fn color_interpolation(&self) -> ColorInterpolation {
+        self.color_interpolation
     }
 
     /// A list of `stop` elements.
@@ -860,6 +878,7 @@ pub struct Mask {
     pub(crate) id: NonEmptyString,
     pub(crate) rect: NonZeroRect,
     pub(crate) kind: MaskType,
+    pub(crate) color_interpolation: ColorInterpolation,
     pub(crate) mask: Option<Arc<Mask>>,
     pub(crate) root: Group,
 }
@@ -885,6 +904,11 @@ impl Mask {
     /// `mask-type` in SVG.
     pub fn kind(&self) -> MaskType {
         self.kind
+    }
+
+    /// The color space the luminance of a luminance mask is computed in.
+    pub fn color_interpolation(&self) -> ColorInterpolation {
+        self.color_interpolation
     }
 
     /// Additional mask.
@@ -1261,7 +1285,7 @@ impl Group {
     pub fn filters_bounding_box(&self) -> Option<NonZeroRect> {
         let mut full_region = BBox::default();
         for filter in &self.filters {
-            full_region = full_region.expand(filter.rect);
+            full_region = full_region.expand(filter.rect());
         }
 
         full_region.to_non_zero_rect()
@@ -1285,9 +1309,9 @@ impl Group {
         }
 
         for filter in &self.filters {
-            for primitive in &filter.primitives {
-                if let filter::Kind::Image(ref image) = primitive.kind {
-                    f(image.root());
+            for node in filter.filter.nodes() {
+                if let filtra_types::Primitive::Image(ref root) = node.primitive {
+                    f(root);
                 }
             }
         }
@@ -1653,7 +1677,7 @@ pub struct Tree {
     pub(crate) masks: Vec<Arc<Mask>>,
     pub(crate) filters: Vec<Arc<filter::Filter>>,
     #[cfg(feature = "text")]
-    pub(crate) fontdb: Arc<fontdb::Database>,
+    pub(crate) fonts: std::collections::HashMap<crate::FontKey, crate::FontData>,
 }
 
 impl Tree {
@@ -1732,10 +1756,12 @@ impl Tree {
         &self.filters
     }
 
-    /// Returns the font database that applies to all text nodes in the tree.
+    /// Returns the data of a font that glyphs in this tree refer to.
+    ///
+    /// Fonts used by nested SVG images belong to the trees of those images.
     #[cfg(feature = "text")]
-    pub fn fontdb(&self) -> &Arc<fontdb::Database> {
-        &self.fontdb
+    pub fn font(&self, key: crate::FontKey) -> Option<&crate::FontData> {
+        self.fonts.get(&key)
     }
 
     pub(crate) fn collect_paint_servers(&mut self) {
@@ -1954,7 +1980,12 @@ mod tests {
     }
 
     fn parse(svg: &str) -> Tree {
-        Tree::from_str(svg, &crate::Options::default()).unwrap()
+        Tree::from_str(
+            svg,
+            &crate::Options::default(),
+            &crate::Resolvers::default(),
+        )
+        .unwrap()
     }
 
     #[test]

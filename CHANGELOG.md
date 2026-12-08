@@ -11,9 +11,99 @@ This changelog also contains important changes in dependencies.
 ### Fixed
 
 - Filters on rotated or skewed elements were off by up to a pixel: the filter layer now stays aligned
-  with user space, and filter regions are rounded out as in Skia.
-- A filter on a nearly 90° skew allocated gigabytes (from 0.49): as in Skia, such a layer now gets
+  with user space, and its bounds are rounded out as in Skia.
+- A filter on a nearly 90° skew allocated gigabytes (since 0.49): as in Skia, such a layer now gets
   fewer pixels instead.
+
+## [0.51.0] 2026-12-07
+
+This release has an MSRV of 1.89.0 for `usvg` and `resvg` and the C API.
+
+### Changed
+
+- **Big change**: Filters are now processed and rendered with [filtra](https://github.com/LaurenzV/filtra). This solves
+  many issues with panics, and makes rendering filter layers multiple times faster than before. The filter
+  primitive types of `usvg::filter` are replaced by the ones of `filtra_types`, which is re-exported, and
+  `filter::Filter` dereferences to `filtra_types::Filter<Group>`. `ColorInterpolation` moved to the crate root. (#1255)
+- **Big change**: Fonts are now selected and loaded through the `FontResolver` trait instead of closures that
+  return IDs into a `fontdb::Database`. Resolvers return their own `FontKey`s and provide the data of a key
+  via `FontResolver::load`, which is only called once text needs the font. `FontdbResolver` implements the
+  trait on top of fontdb and creates its database lazily. It is behind the new `fontdb` feature, which is
+  enabled by default and implied by `system-fonts` and `memmap-fonts`. (#1240)
+- The image href and font resolvers moved from `Options` into the new `Resolvers` struct, which
+  `Tree::from_data`, `from_data_nested`, `from_str` and `from_xmltree` take as a third argument.
+  `Options` no longer has a lifetime, the `fontdb` field or the `fontdb_mut` method, and the
+  `ImageHrefResolver` callbacks additionally receive the `Resolvers`. `Resolvers::default()` uses a
+  font resolver without any fonts. (#1240)
+- `Tree::fontdb` is replaced by `Tree::font`, which returns the data of a font that glyphs in the tree
+  refer to, and `PositionedGlyph::font` is now a `FontKey`. Fonts used by nested SVG images belong to
+  the trees of those images. (#1240)
+- Layers without filters are now limited to the part of the canvas they contribute to, which greatly
+  reduces memory usage and rendering time for content far outside the canvas. (#1239)
+- Variable font instances are looked up without allocating a key for every glyph. (#1237)
+- `harfrust` updated to 0.16 and `skrifa` to 0.50. (#1254)
+- MSRV raised from 1.85 to 1.89 for `usvg`, `resvg` and the C API.
+
+### Added
+
+- `color-interpolation` on gradients: `linearRGB` interpolates the stops in linear light.
+  `usvg::BaseGradient::color_interpolation`. (#1229)
+- `color-interpolation` on masks: `linearRGB` computes the luminance of a luminance mask in linear light.
+  `usvg::Mask::color_interpolation`. (#1235)
+- `x`, `y`, `width` and `height` on `symbol` (SVG 2). (#1236)
+- `font-weight` now accepts any number from 1 to 1000 (CSS Fonts 4) instead of only multiples of 100. (#1252)
+- `TextDecorationStyle::paint_order`. (#1256)
+
+### Fixed
+
+- Orientation of `orient="auto"` markers next to Bézier control points that coincide with their
+  vertex, at the shared vertex of closed subpaths, and next to zero-length segments. (#1173)
+- Default filter primitive subregion: a primitive without `x`, `y`, `width` or `height` now uses
+  the union of its inputs' subregions, as the Filter Effects spec requires, instead of the filter
+  region. `feOffset` results are now clipped to their subregion. (#1243)
+- The CLIs no longer skip loading fonts when only a nested SVG image contains text, and nested SVG
+  images no longer resolve fonts against a different database than the one their font was selected from. (#740, #1240)
+- `paint-order` now applies to text decorations. (#1256)
+- `pathLength` now scales `stroke-dasharray` and `stroke-dashoffset` (#1253), and the `startOffset`
+  of a `textPath`. (#1262)
+- Percentage `width` and `height` on a `use` referencing a `symbol` are no longer applied twice. (#1236)
+- An empty or invalid `gradientTransform` or `patternTransform` now falls back to the transform of
+  the `href` template instead of the identity. (#1226)
+- Content of nested isolated groups far outside the canvas is no longer cut off. (#1238)
+- `baseline-shift` `sub` and `super` with fonts without subscript and superscript metrics now shift
+  by 1/5 and 1/3 em instead of 5 and 2.5 em. (#1269)
+- `clip-path` references to elements other than `clipPath` no longer clip. (#1275)
+- Invisible shapes in a clip path no longer extend its bounding box. (#1276)
+- Panic on images too thin to be placed in their viewport. (#1249)
+
+## [0.50.0] 2026-11-11
+
+This release has an MSRV of 1.85.0 for `usvg` and `resvg` and the C API.
+
+### Added
+
+- `Options::max_depth` and `DEFAULT_MAX_DEPTH` to configure the maximum nesting depth
+  when parsing. (#1223)
+- The `path` attribute on `textPath` (SVG 2). (#1020)
+
+### Changed
+
+- The bounding box methods of `Node`, `Group` and `Path` now return an `Option`, which is
+  `None` for nodes without a bounding box, such as empty groups. `resvg_get_node_bbox` and
+  `resvg_get_node_stroke_bbox` of the C API return `false` for such nodes, `--query-all`
+  skips them, and `--query-bbox` fails for an SVG without content. (#1167)
+- The `underline`, `overline` and `line_through` fields of `layout::Span` are now boxed. (#1200)
+- Bounding boxes of paths and groups are now calculated on first access instead of while parsing. (#1196)
+- Fonts are now loaded, resolved and prepared for shaping once per tree instead of once per text,
+  and fonts with shared data are no longer copied. (#1195, #1208, #1209, #1211, #1220, #1222)
+- Lower memory usage of the parsed tree and lower peak memory usage while parsing.
+  (#1200, #1201, #1204, #1206, #1212, #1213)
+- Faster parsing of documents with many IDs. (#1197, #1198, #1199)
+- `harfrust` updated to 0.15 and `skrifa` to 0.49. (#1156)
+- `svgtypes` is now developed in the resvg repository. (#1227)
+
+### Fixed
+
 - `flood-color="currentColor"` on `feFlood` and `feDropShadow` no longer resolves to black. (#1217)
 - `color="currentColor"` now inherits the parent's `color` instead of resolving to black. (#1217)
 - Filter primitive subregions with `primitiveUnits="objectBoundingBox"` are now resolved against
@@ -22,6 +112,12 @@ This changelog also contains important changes in dependencies.
   with non-premultiplied colors. (#1157)
 - CSS in a `style` element is no longer cut off at the first XML comment or processing instruction,
   and a `type` attribute that is empty or `text/css` in any letter case is now accepted. (#1161)
+- Recursive references through clip paths, masks, patterns, markers and `feImage`, including indirect
+  ones via nested elements and inherited properties, are now detected and rejected. (#1225)
+- usvg no longer hangs on an `xlink:href` chain that loops without including its first element. (#1218)
+- Placement of `sbix` bitmap glyphs. (#1221)
+- Patterns with fractional tile sizes no longer drift out of position or show seams between tiles. (#1171)
+- An empty group no longer extends the bounding box of its parent group. (#1167)
 
 ## [0.49.0] 2026-10-24
 
@@ -1453,7 +1549,9 @@ This release has an MSRV of 1.65 for `usvg` and 1.67.1 for `resvg` and the C API
 
 [#897]: https://github.com/linebender/resvg/pull/897
 
-[Unreleased]: https://github.com/linebender/resvg/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/linebender/resvg/compare/v0.51.0...HEAD
+[0.51.0]: https://github.com/linebender/resvg/compare/v0.50.0...v0.51.0
+[0.50.0]: https://github.com/linebender/resvg/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/linebender/resvg/compare/v0.48.1...v0.49.0
 [0.48.1]: https://github.com/linebender/resvg/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/linebender/resvg/compare/v0.47.0...v0.48.0
