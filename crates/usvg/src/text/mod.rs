@@ -77,13 +77,21 @@ pub trait FontResolver {
     /// If this returns `None`, text using `font` is not rendered.
     fn select_font(&self, font: &Font) -> Option<FontKey>;
 
-    /// Selects a face to fall back to for `c`, which none of the faces in
-    /// `used` supports.
+    /// Selects a face to fall back to for a character cluster of `font` that
+    /// none of the faces in `used` fully supports.
     ///
-    /// `used` lists the faces already tried, starting with the face selected
-    /// for `font`. The returned face should support `c` and match the style of
-    /// that first face as closely as possible. Returning `None` or a face from
-    /// `used` ends the fallback for the remaining characters.
+    /// `c` is the first character of the cluster that is missing from the face
+    /// in `used` that supports most of the cluster. `used` lists the faces
+    /// already tried for `font`, starting with the face [`select_font`]
+    /// returned for it. The returned face should support `c` and match the
+    /// style of that first face as closely as possible. Returning `None` or a
+    /// face from `used` renders the cluster with the face from `used` that
+    /// supports most of it.
+    ///
+    /// The returned face is also tried for later clusters of `font`. This is
+    /// called at most once per `font` and `c` for each parsed tree.
+    ///
+    /// [`select_font`]: Self::select_font
     fn select_fallback(&self, c: char, font: &Font, used: &[FontKey]) -> Option<FontKey>;
 
     /// Returns the data of a face returned by one of the selection methods.
@@ -110,7 +118,8 @@ pub(crate) fn convert(
     resolver: &dyn FontResolver,
     cache: &mut Cache,
 ) -> Option<()> {
-    let (text_fragments, bbox) = layout::layout_text(text, resolver, &mut cache.fonts)?;
+    let (text_fragments, bbox) =
+        layout::layout_text(text, resolver, &mut cache.fonts, &mut cache.shaping)?;
     for glyph in text_fragments
         .iter()
         .flat_map(|span| &span.positioned_glyphs)
