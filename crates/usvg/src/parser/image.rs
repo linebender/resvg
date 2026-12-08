@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use svgtypes::{AspectRatio, Length};
 
 use super::svgtree::{AId, SvgNode};
-use super::{OptionLog, Options, converter};
+use super::{OptionLog, Options, Resolvers, converter};
 use crate::tree::GroupBoundingBoxes;
 use crate::{
     ClipPath, Group, Image, ImageKind, ImageRendering, Node, NonZeroRect, Path, Size, Transform,
@@ -15,11 +15,11 @@ use crate::{
 
 /// A shorthand for [ImageHrefResolver]'s data function.
 pub type ImageHrefDataResolverFn<'a> =
-    Box<dyn Fn(&str, Arc<Vec<u8>>, &Options) -> Option<ImageKind> + Send + Sync + 'a>;
+    Box<dyn Fn(&str, Arc<Vec<u8>>, &Options, &Resolvers) -> Option<ImageKind> + Send + Sync + 'a>;
 
 /// A shorthand for [ImageHrefResolver]'s string function.
 pub type ImageHrefStringResolverFn<'a> =
-    Box<dyn Fn(&str, &Options) -> Option<ImageKind> + Send + Sync + 'a>;
+    Box<dyn Fn(&str, &Options, &Resolvers) -> Option<ImageKind> + Send + Sync + 'a>;
 
 /// An `xlink:href` resolver for `<image>` elements.
 ///
@@ -30,7 +30,7 @@ pub struct ImageHrefResolver<'a> {
     /// Resolver function that will be used when `xlink:href` contains a
     /// [Data URL](https://developer.mozilla.org/en-US/docs/Web/HTTP/Basics_of_HTTP/Data_URIs).
     ///
-    /// A function would be called with mime, decoded base64 data and parsing options.
+    /// A function would be called with mime, decoded base64 data, parsing options and resolvers.
     pub resolve_data: ImageHrefDataResolverFn<'a>,
 
     /// Resolver function that will be used to handle an arbitrary string in `xlink:href`.
@@ -58,18 +58,19 @@ impl ImageHrefResolver<'_> {
     /// The actual images would not be decoded. It's up to the renderer.
     pub fn default_data_resolver() -> ImageHrefDataResolverFn<'static> {
         Box::new(
-            move |mime: &str, data: Arc<Vec<u8>>, opts: &Options| match mime {
+            move |mime: &str, data: Arc<Vec<u8>>, opts: &Options, resolvers: &Resolvers| match mime
+            {
                 "image/jpg" | "image/jpeg" => Some(ImageKind::JPEG(data)),
                 "image/png" => Some(ImageKind::PNG(data)),
                 "image/gif" => Some(ImageKind::GIF(data)),
                 "image/webp" => Some(ImageKind::WEBP(data)),
-                "image/svg+xml" => load_sub_svg(&data, opts),
+                "image/svg+xml" => load_sub_svg(&data, opts, resolvers),
                 "text/plain" => match get_image_data_format(&data) {
                     Some(ImageFormat::JPEG) => Some(ImageKind::JPEG(data)),
                     Some(ImageFormat::PNG) => Some(ImageKind::PNG(data)),
                     Some(ImageFormat::GIF) => Some(ImageKind::GIF(data)),
                     Some(ImageFormat::WEBP) => Some(ImageKind::WEBP(data)),
-                    _ => load_sub_svg(&data, opts),
+                    _ => load_sub_svg(&data, opts, resolvers),
                 },
                 _ => None,
             },
@@ -84,7 +85,7 @@ impl ImageHrefResolver<'_> {
     /// Paths have to be absolute or relative to the input SVG file or relative to
     /// [Options::resources_dir](crate::Options::resources_dir).
     pub fn default_string_resolver() -> ImageHrefStringResolverFn<'static> {
-        Box::new(move |href: &str, opts: &Options| {
+        Box::new(move |href: &str, opts: &Options, resolvers: &Resolvers| {
             let path = opts.get_abs_path(std::path::Path::new(href));
 
             if path.exists() {
@@ -101,7 +102,7 @@ impl ImageHrefResolver<'_> {
                     Some(ImageFormat::PNG) => Some(ImageKind::PNG(Arc::new(data))),
                     Some(ImageFormat::GIF) => Some(ImageKind::GIF(Arc::new(data))),
                     Some(ImageFormat::WEBP) => Some(ImageKind::WEBP(Arc::new(data))),
-                    Some(ImageFormat::SVG) => load_sub_svg(&data, opts),
+                    Some(ImageFormat::SVG) => load_sub_svg(&data, opts, resolvers),
                     _ => {
                         log::warn!("'{}' is not a PNG, JPEG, GIF, WebP or SVG(Z) image.", href);
                         None
@@ -223,7 +224,13 @@ pub(crate) fn convert_inner(
         rect.width() - aligned_size.width(),
         rect.height() - aligned_size.height(),
     );
-    let view_box = aligned_size.to_non_zero_rect(aligned_x, aligned_y);
+    let view_box = NonZeroRect::from_xywh(
+        aligned_x,
+        aligned_y,
+        aligned_size.width(),
+        aligned_size.height(),
+    )
+    .log_none(|| log::warn!("Image has an invalid size. Skipped."))?;
 
     let image_ts = Transform::from_row(
         view_box.width() / actual_size.width(),
@@ -312,9 +319,9 @@ pub(crate) fn get_href_data(href: &str, state: &converter::State) -> Option<Imag
             url.mime_type().subtype.as_str()
         );
 
-        (state.opt.image_href_resolver.resolve_data)(&mime, Arc::new(data), state.opt)
+        (state.resolvers.image_href.resolve_data)(&mime, Arc::new(data), state.opt, state.resolvers)
     } else {
-        (state.opt.image_href_resolver.resolve_string)(href, state.opt)
+        (state.resolvers.image_href.resolve_string)(href, state.opt, state.resolvers)
     }
 }
 
@@ -341,8 +348,8 @@ fn get_image_data_format(data: &[u8]) -> Option<ImageFormat> {
 }
 
 /// Tries to load the `ImageData` content as an SVG image or emits a warning and returns `None`.
-pub(crate) fn load_sub_svg(data: &[u8], opt: &Options) -> Option<ImageKind> {
-    match Tree::from_data_nested(data, opt) {
+pub(crate) fn load_sub_svg(data: &[u8], opt: &Options, resolvers: &Resolvers) -> Option<ImageKind> {
+    match Tree::from_data_nested(data, opt, resolvers) {
         Ok(tree) => Some(ImageKind::SVG(tree)),
         Err(_) => {
             log::warn!("Failed to load nested SVG image.");

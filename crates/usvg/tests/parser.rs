@@ -11,7 +11,9 @@ fn gradient_stop_offset_overflowing_f32() {
         <defs><linearGradient id='g'><stop offset='4e38'/></linearGradient></defs>\
         <rect width='1' height='1' fill='url(#g)'/>\
     </svg>";
-    assert!(usvg::Tree::from_str(svg, &usvg::Options::default()).is_ok());
+    assert!(
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).is_ok()
+    );
 }
 
 #[test]
@@ -25,7 +27,8 @@ fn clippath_with_invalid_child() {
     </svg>
     ";
 
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     // clipPath is invalid and should be removed together with rect.
     assert!(!tree.root().has_children());
 }
@@ -53,7 +56,7 @@ fn stylesheet_injection() {
         ..usvg::Options::default()
     };
 
-    let tree = usvg::Tree::from_str(&svg, &options).unwrap();
+    let tree = usvg::Tree::from_str(&svg, &options, &usvg::Resolvers::default()).unwrap();
 
     let usvg::Node::Path(first) = &tree.root().children()[0] else {
         unreachable!()
@@ -121,7 +124,7 @@ fn stylesheet_injection_with_important() {
         ..usvg::Options::default()
     };
 
-    let tree = usvg::Tree::from_str(&svg, &options).unwrap();
+    let tree = usvg::Tree::from_str(&svg, &options, &usvg::Resolvers::default()).unwrap();
 
     let usvg::Node::Path(first) = &tree.root().children()[0] else {
         unreachable!()
@@ -174,7 +177,8 @@ fn simplify_paths() {
     </svg>
     ";
 
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     let path = &tree.root().children()[0];
     match path {
         usvg::Node::Path(path) => {
@@ -188,7 +192,8 @@ fn simplify_paths() {
 #[test]
 fn size_detection_1() {
     let svg = "<svg viewBox='0 0 10 20' xmlns='http://www.w3.org/2000/svg'/>";
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(tree.size(), usvg::Size::from_wh(10.0, 20.0).unwrap());
 }
 
@@ -196,7 +201,8 @@ fn size_detection_1() {
 fn size_detection_2() {
     let svg =
         "<svg width='30' height='40' viewBox='0 0 10 20' xmlns='http://www.w3.org/2000/svg'/>";
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(tree.size(), usvg::Size::from_wh(30.0, 40.0).unwrap());
 }
 
@@ -204,7 +210,8 @@ fn size_detection_2() {
 fn size_detection_3() {
     let svg =
         "<svg width='50%' height='100%' viewBox='0 0 10 20' xmlns='http://www.w3.org/2000/svg'/>";
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(tree.size(), usvg::Size::from_wh(5.0, 20.0).unwrap());
 }
 
@@ -215,7 +222,8 @@ fn size_detection_4() {
         <circle cx='18' cy='18' r='18'/>
     </svg>
     ";
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(tree.size(), usvg::Size::from_wh(36.0, 36.0).unwrap());
     assert_eq!(tree.size(), usvg::Size::from_wh(36.0, 36.0).unwrap());
 }
@@ -223,42 +231,47 @@ fn size_detection_4() {
 #[test]
 fn size_detection_5() {
     let svg = "<svg xmlns='http://www.w3.org/2000/svg'/>";
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(tree.size(), usvg::Size::from_wh(100.0, 100.0).unwrap());
 }
 
 #[test]
 fn size_detection_6() {
     let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' width='30'/>";
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(tree.size(), usvg::Size::from_wh(30.0, 30.0).unwrap());
 }
 
 #[test]
 fn size_detection_7() {
     let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 20' width='30'/>";
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(tree.size(), usvg::Size::from_wh(30.0, 60.0).unwrap());
 }
 
 #[test]
 fn size_detection_8() {
     let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' height='30'/>";
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(tree.size(), usvg::Size::from_wh(30.0, 30.0).unwrap());
 }
 
 #[test]
 fn size_detection_9() {
     let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 20' height='30'/>";
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(tree.size(), usvg::Size::from_wh(15.0, 30.0).unwrap());
 }
 
 #[test]
 fn invalid_size_1() {
     let svg = "<svg width='0' height='0' viewBox='0 0 10 20' xmlns='http://www.w3.org/2000/svg'/>";
-    let result = usvg::Tree::from_str(&svg, &usvg::Options::default());
+    let result = usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default());
     assert!(result.is_err());
 }
 
@@ -276,7 +289,8 @@ fn path_transform() {
     </svg>
     ";
 
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(tree.root().children().len(), 1);
 
     let group_node = &tree.root().children()[0];
@@ -309,7 +323,8 @@ fn path_transform_nested() {
     </svg>
     ";
 
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(tree.root().children().len(), 1);
 
     let group_node1 = &tree.root().children()[0];
@@ -366,7 +381,8 @@ fn path_transform_in_symbol_no_clip() {
     //     </g>
     // </svg>
 
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
 
     let group_node1 = &tree.root().children()[0];
     assert!(matches!(group_node1, usvg::Node::Group(_)));
@@ -427,7 +443,8 @@ fn path_transform_in_symbol_with_clip() {
     //     </g>
     // </svg>
 
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
 
     let group_node1 = &tree.root().children()[0];
     assert!(matches!(group_node1, usvg::Node::Group(_)));
@@ -494,7 +511,8 @@ fn path_transform_in_svg() {
     //     </g>
     // </svg>
 
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
 
     let group_node1 = &tree.root().children()[0];
     assert!(matches!(group_node1, usvg::Node::Group(_)));
@@ -538,7 +556,8 @@ fn svg_without_xmlns() {
     </svg>
     ";
 
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(tree.size(), usvg::Size::from_wh(100.0, 100.0).unwrap());
 }
 
@@ -554,7 +573,8 @@ fn image_bbox_with_parent_transform() {
     </svg>
     ";
 
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
 
     let usvg::Node::Group(group_node1) = &tree.root().children()[0] else {
         unreachable!()
@@ -582,10 +602,12 @@ fn no_text_nodes() {
     </svg>
     ";
 
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert!(!tree.has_text_nodes());
 }
 
+#[cfg(feature = "system-fonts")]
 #[test]
 fn flattened_text_should_inherit_absolute_transform() {
     let svg = "
@@ -598,12 +620,19 @@ fn flattened_text_should_inherit_absolute_transform() {
     </svg>
     ";
 
-    let mut opts = usvg::Options::default();
-    opts.fontdb_mut()
-        .load_fonts_dir(env!("CARGO_MANIFEST_DIR").to_string() + "/../resvg/tests/fonts");
-    opts.font_family = "Noto Sans".to_string();
+    let mut fontdb = usvg::fontdb::Database::new();
+    fontdb.load_fonts_dir(env!("CARGO_MANIFEST_DIR").to_string() + "/../resvg/tests/fonts");
+    let font_resolver = usvg::FontdbResolver::new(move || fontdb);
+    let opts = usvg::Options {
+        font_family: "Noto Sans".to_string(),
+        ..usvg::Options::default()
+    };
+    let resolvers = usvg::Resolvers {
+        font: &font_resolver,
+        ..usvg::Resolvers::default()
+    };
 
-    let tree = usvg::Tree::from_str(&svg, &opts).unwrap();
+    let tree = usvg::Tree::from_str(&svg, &opts, &resolvers).unwrap();
 
     let usvg::Node::Group(group0) = &tree.root().children()[0] else {
         unreachable!()
@@ -643,7 +672,8 @@ fn use_node_abs_transform() {
     </svg>
     ";
 
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
 
     let usvg::Node::Group(group_node) = &tree.root().children()[0] else {
         unreachable!()
@@ -669,7 +699,8 @@ fn nested_svg_abs_bounding_box() {
         </svg>
     </svg>
     ";
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
     assert_eq!(
         tree.node_by_id("path").unwrap().abs_bounding_box(),
         Some(Rect::from_xywh(10.0, 20.0, 10.0, 10.0).unwrap())
@@ -691,7 +722,8 @@ fn resolve_fr_from_referenced_radial_gradient() {
     </svg>
     ";
 
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
 
     let usvg::Node::Path(path) = &tree.root().children()[0] else {
         unreachable!()
@@ -703,12 +735,25 @@ fn resolve_fr_from_referenced_radial_gradient() {
     assert_eq!(rg.fr().get(), 25.0);
 }
 
-fn text_options() -> usvg::Options<'static> {
-    let mut opts = usvg::Options::default();
-    opts.fontdb_mut()
-        .load_fonts_dir(env!("CARGO_MANIFEST_DIR").to_string() + "/../resvg/tests/fonts");
-    opts.font_family = "Noto Sans".to_string();
-    opts
+fn text_options() -> usvg::Options {
+    usvg::Options {
+        font_family: "Noto Sans".to_string(),
+        ..usvg::Options::default()
+    }
+}
+
+fn text_resolvers() -> usvg::Resolvers<'static> {
+    static FONTS: std::sync::LazyLock<usvg::FontdbResolver> = std::sync::LazyLock::new(|| {
+        usvg::FontdbResolver::new(|| {
+            let mut db = usvg::fontdb::Database::new();
+            db.load_fonts_dir(env!("CARGO_MANIFEST_DIR").to_string() + "/../resvg/tests/fonts");
+            db
+        })
+    });
+    usvg::Resolvers {
+        font: &*FONTS,
+        ..usvg::Resolvers::default()
+    }
 }
 
 /// The text and x offset of all glyphs of the first text element, in visual order.
@@ -735,7 +780,7 @@ fn text_direction_is_inherited_by_text_and_chunks() {
         </g>
         <text x="100" y="110">Text</text>
     </svg>"##;
-    let tree = usvg::Tree::from_str(svg, &text_options()).unwrap();
+    let tree = usvg::Tree::from_str(svg, &text_options(), &text_resolvers()).unwrap();
 
     let usvg::Node::Group(group) = &tree.root().children()[0] else {
         panic!("missing group")
@@ -766,7 +811,7 @@ fn text_anchor_follows_direction() {
                 <text x="100" y="50" font-size="20" direction="{direction}" text-anchor="{anchor}">Text</text>
             </svg>"##
         );
-        let tree = usvg::Tree::from_str(&svg, &text_options()).unwrap();
+        let tree = usvg::Tree::from_str(&svg, &text_options(), &text_resolvers()).unwrap();
         let xs = glyph_xs(&tree);
         (
             xs.iter().cloned().fold(f32::INFINITY, f32::min),
@@ -799,7 +844,7 @@ fn text_direction_is_ignored_in_vertical_writing_mode() {
                     unicode-bidi="bidi-override">Text</text>
             </svg>"##
         );
-        glyph_xs(&usvg::Tree::from_str(&svg, &text_options()).unwrap())
+        glyph_xs(&usvg::Tree::from_str(&svg, &text_options(), &text_resolvers()).unwrap())
     };
     assert_eq!(xs("ltr"), xs("rtl"));
 }
@@ -812,7 +857,7 @@ fn text_unicode_bidi_override_reverses_the_order_of_glyphs() {
                 <text x="20" y="50" font-size="20" {attributes}>ABC</text>
             </svg>"##
         );
-        glyphs(&usvg::Tree::from_str(&svg, &text_options()).unwrap())
+        glyphs(&usvg::Tree::from_str(&svg, &text_options(), &text_resolvers()).unwrap())
     };
 
     // Glyphs are in visual order, left to right.
@@ -839,12 +884,12 @@ fn text_direction_survives_writing_the_tree() {
             x="100" text-anchor="start">ABC DEF</tspan></tspan></text>
     </svg>"##;
     let opts = text_options();
-    let tree = usvg::Tree::from_str(svg, &opts).unwrap();
+    let tree = usvg::Tree::from_str(svg, &opts, &text_resolvers()).unwrap();
     let written = tree.to_string(&usvg::WriteOptions {
         preserve_text: true,
         ..Default::default()
     });
-    let tree2 = usvg::Tree::from_str(&written, &opts).unwrap();
+    let tree2 = usvg::Tree::from_str(&written, &opts, &text_resolvers()).unwrap();
 
     for (a, b) in tree.root().children().iter().zip(tree2.root().children()) {
         let (usvg::Node::Text(a), usvg::Node::Text(b)) = (a, b) else {
@@ -883,7 +928,7 @@ fn text_anchor_follows_direction_on_a_path() {
                 </text>
             </svg>"##
         );
-        let tree = usvg::Tree::from_str(&svg, &text_options()).unwrap();
+        let tree = usvg::Tree::from_str(&svg, &text_options(), &text_resolvers()).unwrap();
         glyph_xs(&tree).into_iter().fold(f32::INFINITY, f32::min)
     };
 
@@ -904,7 +949,7 @@ fn text_chunk_continues_from_the_unanchored_end_of_a_right_to_left_chunk() {
                 <text y="50" font-size="20"><tspan x="100" direction="{direction}">abc</tspan><tspan y="80">def</tspan></text>
             </svg>"##
         );
-        let tree = usvg::Tree::from_str(&svg, &text_options()).unwrap();
+        let tree = usvg::Tree::from_str(&svg, &text_options(), &text_resolvers()).unwrap();
         // The first glyph of the second chunk is the fourth one in visual order.
         glyph_xs(&tree)[3]
     };
@@ -919,7 +964,7 @@ fn parse_with_max_depth(svg: &str, max_depth: u32) -> Result<usvg::Tree, usvg::E
         max_depth,
         ..usvg::Options::default()
     };
-    usvg::Tree::from_str(svg, &opt)
+    usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default())
 }
 
 #[test]
@@ -979,5 +1024,37 @@ fn long_clip_path_chain() {
     }
     svg.push_str("<clipPath id='c100000' clip-path='url(#c0)'><rect/></clipPath></defs></svg>");
 
-    assert!(usvg::Tree::from_str(&svg, &usvg::Options::default()).is_ok());
+    assert!(
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).is_ok()
+    );
+}
+
+#[test]
+fn image_too_thin_to_fit_is_skipped() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'>\
+        <image x='1000' y='1000' width='1' height='1' xlink:href='data:image/png;base64,\
+        iVBORw0KGgoAAAANSUhEUgABhqAAAAABAQAAAAB1BSt4AAAAI0lEQVR42u3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAA4GMNUAAcmPjhAAAAAASUVORK5CYII='/>\
+    </svg>";
+
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+    assert!(!tree.root().has_children());
+}
+
+#[test]
+fn hidden_shapes_do_not_extend_clip_path_bounds() {
+    let svg = "
+        <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 20'>
+            <defs>
+                <clipPath id='clip'>
+                    <rect width='40' height='20' visibility='hidden'/>
+                    <rect x='10' width='12' height='10'/>
+                </clipPath>
+            </defs>
+            <rect width='40' height='20' clip-path='url(#clip)'/>
+        </svg>";
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+    let bounds = tree.clip_paths()[0].root().bounding_box().unwrap();
+    assert_eq!(bounds, Rect::from_xywh(10.0, 0.0, 12.0, 10.0).unwrap());
 }

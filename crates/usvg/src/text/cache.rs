@@ -1,10 +1,9 @@
 // Copyright 2026 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontdb::{Database, ID};
 use skrifa::font::Variation;
 use skrifa::font::glyph::bitmap::{BitmapSource, Pixels};
 use skrifa::font::glyph::outline::{DrawOptions, PathSink};
@@ -19,22 +18,23 @@ use super::colr::GlyphPainter;
 use super::layout::ResolvedFont;
 use crate::parser::OptionLog;
 use crate::{
-    Font, FontOpticalSizing, FontVariation, GlyphId, Image, ImageKind, ImageRendering, Node,
-    Options, Tree,
+    Font, FontData, FontKey, FontOpticalSizing, FontResolver, FontVariation, GlyphId, Image,
+    ImageKind, ImageRendering, Node, Options, Resolvers, Tree,
 };
 
+#[derive(Default)]
 pub(crate) struct FontCache {
-    /// This fontdb is initialized from [`Options::fontdb`](crate::Options::fontdb) and then
-    /// populated over the course of conversion.
-    pub(crate) fontdb: Arc<Database>,
     pub(crate) resolved: HashMap<Font, Arc<ResolvedFont>>,
-    // `None` marks faces that failed to load, so they are not read again.
-    loaded: HashMap<ID, Option<LoadedFont>>,
+    // `None` marks faces that failed to load, so they are not requested again.
+    loaded: HashMap<FontKey, Option<LoadedFont>>,
+    used: HashSet<FontKey>,
 }
 
 pub(crate) struct LoadedFont {
+    data: FontData,
     font: skrifa::Font,
     instances: HashMap<Vec<FontVariation>, FontInstance>,
+    instance_key: Vec<FontVariation>,
     svg: HashMap<GlyphId, Option<Node>>,
     raster: HashMap<GlyphId, Option<BitmapImage>>,
 }
@@ -58,29 +58,39 @@ pub(crate) struct BitmapImage {
 }
 
 impl FontCache {
-    pub(crate) fn new(fontdb: Arc<Database>) -> Self {
-        Self {
-            fontdb,
-            resolved: HashMap::new(),
-            loaded: HashMap::new(),
-        }
+    pub(crate) fn load(
+        &mut self,
+        key: FontKey,
+        resolver: &dyn FontResolver,
+    ) -> Option<&mut LoadedFont> {
+        self.loaded
+            .entry(key)
+            .or_insert_with(|| LoadedFont::new(resolver.load(key)?))
+            .as_mut()
     }
 
-    pub(crate) fn load(&mut self, id: ID) -> Option<&mut LoadedFont> {
-        let fontdb = &self.fontdb;
-        self.loaded
-            .entry(id)
-            .or_insert_with(|| LoadedFont::new(id, fontdb))
-            .as_mut()
+    pub(crate) fn get(&mut self, key: FontKey) -> Option<&mut LoadedFont> {
+        self.loaded.get_mut(&key)?.as_mut()
+    }
+
+    pub(crate) fn mark_used(&mut self, key: FontKey) {
+        self.used.insert(key);
+    }
+
+    pub(crate) fn into_used_fonts(mut self) -> HashMap<FontKey, FontData> {
+        self.used
+            .iter()
+            .filter_map(|key| Some((*key, self.loaded.remove(key)??.data)))
+            .collect()
     }
 
     pub(crate) fn outline(
         &mut self,
-        id: ID,
+        key: FontKey,
         glyph: GlyphId,
         variations: impl IntoIterator<Item = FontVariation>,
     ) -> Option<tiny_skia_path::Path> {
-        let instance = self.load(id)?.instance(variations);
+        let instance = self.get(key)?.instance(variations);
         instance
             .outlines
             .entry(glyph)
@@ -90,11 +100,11 @@ impl FontCache {
 
     pub(crate) fn colr(
         &mut self,
-        id: ID,
+        key: FontKey,
         glyph: GlyphId,
         variations: impl IntoIterator<Item = FontVariation>,
     ) -> Option<Tree> {
-        let loaded = self.load(id)?;
+        let loaded = self.get(key)?;
         if loaded.font.color_glyphs().is_empty() {
             return None;
         }
@@ -107,8 +117,8 @@ impl FontCache {
             .clone()
     }
 
-    pub(crate) fn svg(&mut self, id: ID, glyph: GlyphId) -> Option<Node> {
-        let loaded = self.load(id)?;
+    pub(crate) fn svg(&mut self, key: FontKey, glyph: GlyphId) -> Option<Node> {
+        let loaded = self.get(key)?;
         if loaded.font.tables().svg().is_err() {
             return None;
         }
@@ -121,8 +131,8 @@ impl FontCache {
             .clone()
     }
 
-    pub(crate) fn raster(&mut self, id: ID, glyph: GlyphId) -> Option<BitmapImage> {
-        let loaded = self.load(id)?;
+    pub(crate) fn raster(&mut self, key: FontKey, glyph: GlyphId) -> Option<BitmapImage> {
+        let loaded = self.get(key)?;
         if loaded.font.bitmap_strikes().is_empty() {
             return None;
         }
@@ -137,23 +147,14 @@ impl FontCache {
 }
 
 impl LoadedFont {
-    fn new(id: ID, fontdb: &Database) -> Option<Self> {
-        // Share the font data if it is already in memory, otherwise copy it.
-        let font = match fontdb.face_source(id)? {
-            (fontdb::Source::Binary(data), face_index) => skrifa::Font::new(data, face_index),
-            #[cfg(feature = "memmap-fonts")]
-            (fontdb::Source::SharedFile(_, data), face_index) => {
-                skrifa::Font::new(data, face_index)
-            }
-            #[allow(unreachable_patterns)]
-            _ => fontdb.with_face_data(id, |data, face_index| {
-                skrifa::Font::new(data.to_vec(), face_index)
-            })?,
-        }?;
+    fn new(data: FontData) -> Option<Self> {
+        let font = skrifa::Font::new(data.data.clone(), data.index)?;
 
         Some(Self {
+            data,
             font,
             instances: HashMap::new(),
+            instance_key: Vec::new(),
             svg: HashMap::new(),
             raster: HashMap::new(),
         })
@@ -163,30 +164,35 @@ impl LoadedFont {
         &mut self,
         variations: impl IntoIterator<Item = FontVariation>,
     ) -> &mut FontInstance {
-        let key: Vec<FontVariation> = self
-            .font
-            .axes()
-            .filter(variations.into_iter().map(to_skrifa_variation))
-            .map(|v| FontVariation::new(v.tag.to_be_bytes(), v.value))
-            .collect();
+        let key = &mut self.instance_key;
+        key.clear();
+        key.extend(
+            self.font
+                .axes()
+                .filter(variations.into_iter().map(to_skrifa_variation))
+                .map(|v| FontVariation::new(v.tag.to_be_bytes(), v.value)),
+        );
 
-        let font = &self.font;
-        self.instances.entry(key).or_insert_with_key(|key| {
+        if !self.instances.contains_key(key.as_slice()) {
             let font = if key.is_empty() {
-                font.clone()
+                self.font.clone()
             } else {
-                font.instance_builder()
+                self.font
+                    .instance_builder()
                     .variations(key.iter().copied().map(to_skrifa_variation))
                     .build()
             };
 
-            FontInstance {
+            let instance = FontInstance {
                 font,
                 plans: Vec::new(),
                 outlines: HashMap::new(),
                 colr: HashMap::new(),
-            }
-        })
+            };
+            self.instances.insert(key.clone(), instance);
+        }
+
+        self.instances.get_mut(key.as_slice()).unwrap()
     }
 }
 
@@ -306,7 +312,7 @@ fn svg(font: &skrifa::Font, glyph_id: GlyphId) -> Option<Node> {
     // add a cache so we don't need to reparse the data every time.
     let svg_table = font.tables().svg().ok()?;
     let image_data = svg_table.glyph_data(glyph_id.into())?;
-    let tree = Tree::from_data(image_data, &Options::default()).ok()?;
+    let tree = Tree::from_data(image_data, &Options::default(), &Resolvers::default()).ok()?;
 
     // Twitter Color Emoji seems to always have one SVG record per glyph,
     // while Noto Color Emoji sometimes contains multiple ones. It's kind of hacky,
@@ -357,5 +363,10 @@ fn colr(font: &skrifa::Font, glyph_id: GlyphId) -> Option<Tree> {
     color_glyph.paint(&mut glyph_painter).ok()?;
     svg.end_element();
 
-    Tree::from_data(svg.end_document().as_bytes(), &Options::default()).ok()
+    Tree::from_data(
+        svg.end_document().as_bytes(),
+        &Options::default(),
+        &Resolvers::default(),
+    )
+    .ok()
 }
