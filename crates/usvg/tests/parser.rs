@@ -659,6 +659,55 @@ fn flattened_text_should_inherit_absolute_transform() {
     );
 }
 
+#[cfg(feature = "fontdb")]
+#[test]
+fn fallback_skips_last_resort_font() {
+    // Faces are tried in load order, so the last-resort font comes before the emoji font.
+    let fonts_dir = env!("CARGO_MANIFEST_DIR").to_string() + "/../resvg/tests/fonts/";
+    let mut fontdb = usvg::fontdb::Database::new();
+    for file in [
+        "NotoSans-Regular.ttf",
+        "LastResortTest.ttf",
+        "TwitterColorEmoji.subset.ttf",
+    ] {
+        fontdb.load_font_data(std::fs::read(fonts_dir.clone() + file).unwrap());
+    }
+    assert_eq!(fontdb.len(), 3);
+    let font_resolver = usvg::FontdbResolver::new(move || fontdb);
+    let resolvers = usvg::Resolvers {
+        font: &font_resolver,
+        ..usvg::Resolvers::default()
+    };
+
+    let glyph_fonts = |text: &str| {
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'>
+                <text x='10' y='50' font-family='Noto Sans'>{text}</text>
+            </svg>"
+        );
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default(), &resolvers).unwrap();
+        let usvg::Node::Text(text) = &tree.root().children()[0] else {
+            unreachable!()
+        };
+        text.layouted()
+            .iter()
+            .flat_map(|span| &span.positioned_glyphs)
+            .map(|glyph| (glyph.text.clone(), glyph.font.0))
+            .collect::<Vec<_>>()
+    };
+
+    // Keys follow load order: 0 is Noto Sans, 1 the last-resort font, 2 the emoji font.
+    assert_eq!(
+        glyph_fonts("A\u{1F600}"),
+        [("A".to_string(), 0), ("\u{1F600}".to_string(), 2)]
+    );
+    // A character that no other font has keeps the primary font's `.notdef`.
+    assert_eq!(
+        glyph_fonts("A\u{0E01}"),
+        [("A".to_string(), 0), ("\u{0E01}".to_string(), 0)]
+    );
+}
+
 #[test]
 fn use_node_abs_transform() {
     let svg = "

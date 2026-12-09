@@ -171,8 +171,24 @@ fn has_char(fontdb: &Database, id: ID, c: char) -> bool {
     fontdb
         .with_face_data(id, |data, face_index| {
             let font = skrifa::FontRef::from_index(data, face_index).ok()?;
-            skrifa::charmap::Charmap::new(&font).map(c)
+            skrifa::charmap::Charmap::new(&font).map(c)?;
+            // Checked only after a match, so faces without the character cost nothing extra.
+            (!is_last_resort(&font)).then_some(())
         })
         .flatten()
         .is_some()
+}
+
+/// Last-resort fonts, such as macOS's `LastResort.otf`, map every code point
+/// to a placeholder with a format 13 subtable, the format the OpenType spec
+/// describes for them. Like resvg before skrifa read format 13, fallback skips
+/// them, so a missing character keeps the primary font's `.notdef`.
+fn is_last_resort(font: &skrifa::FontRef) -> bool {
+    use skrifa::raw::TableProvider;
+    use skrifa::raw::tables::cmap::CmapSubtable;
+
+    font.cmap()
+        .ok()
+        .and_then(|cmap| cmap.best_subtable())
+        .is_some_and(|(_, _, subtable)| matches!(subtable, CmapSubtable::Format13(_)))
 }

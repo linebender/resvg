@@ -26,3 +26,9 @@ Noto Sans No OS2
 2. Delete the `OS/2` table (`del font["OS/2"]` in fontTools) so the font has no subscript and superscript metrics.
 3. Rename the family in the `name` table (IDs 1, 3, 4 and 6) to "Noto Sans No OS2" / "NotoSansNoOS2" (so that
 it does not shadow Noto Sans in tests).
+
+Last Resort Test
+1. Built with fontTools' `FontBuilder` for these tests: one box glyph, family "Last Resort Test", PostScript name
+"LastResortTest-Regular", and a single format 13 `cmap` subtable (platform 0, encoding 4) that maps every code point
+from U+0000 to U+10FFFF to the box, like macOS's `LastResort.otf`.
+2. Licensed under the same terms as resvg (Apache-2.0 OR MIT).

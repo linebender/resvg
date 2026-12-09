@@ -8,6 +8,11 @@ This changelog also contains important changes in dependencies.
 
 ## [Unreleased]
 
+### Fixed
+
+- Font fallback skips last-resort fonts, such as macOS's `LastResort.otf`, again. Since `skrifa` 0.50
+  reads their format 13 `cmap`, emoji and other fallback text rendered as placeholder boxes on macOS.
+
 ## [0.51.0] 2026-12-07
 
 This release has an MSRV of 1.89.0 for `usvg` and `resvg` and the C API.
