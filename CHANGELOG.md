@@ -10,9 +10,8 @@ This changelog also contains important changes in dependencies.
 
 ### Fixed
 
-- Font fallback no longer picks a last-resort font, such as macOS's `LastResort.otf`, when another font
-  has the character. Since `skrifa` 0.50 reads its format 13 `cmap`, emoji and other fallback text
-  rendered as placeholder boxes on macOS.
+- Font fallback skips last-resort fonts, such as macOS's `LastResort.otf`, again. Since `skrifa` 0.50
+  reads their format 13 `cmap`, emoji and other fallback text rendered as placeholder boxes on macOS.
 
 ## [0.51.0] 2026-12-07
 

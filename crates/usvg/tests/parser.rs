@@ -661,7 +661,7 @@ fn flattened_text_should_inherit_absolute_transform() {
 
 #[cfg(feature = "fontdb")]
 #[test]
-fn fallback_skips_last_resort_font_when_another_font_has_the_char() {
+fn fallback_skips_last_resort_font() {
     // Faces are tried in load order, so the last-resort font comes before the emoji font.
     let fonts_dir = env!("CARGO_MANIFEST_DIR").to_string() + "/../resvg/tests/fonts/";
     let mut fontdb = usvg::fontdb::Database::new();
@@ -701,8 +701,11 @@ fn fallback_skips_last_resort_font_when_another_font_has_the_char() {
         glyph_fonts("A\u{1F600}"),
         [("A".to_string(), 0), ("\u{1F600}".to_string(), 2)]
     );
-    // A character that no other font has still falls back to the last-resort font.
-    assert_eq!(glyph_fonts("\u{0E01}"), [("\u{0E01}".to_string(), 1)]);
+    // A character that no other font has keeps the primary font's `.notdef`.
+    assert_eq!(
+        glyph_fonts("A\u{0E01}"),
+        [("A".to_string(), 0), ("\u{0E01}".to_string(), 0)]
+    );
 }
 
 #[test]
