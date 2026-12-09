@@ -108,9 +108,6 @@ impl FontResolver for FontdbResolver {
         let state = &*self.state;
         let base_face = state.db.face(state.id(*used.first()?)?)?;
 
-        // A last-resort font maps every code point, so it is only used when no
-        // other face has the character.
-        let mut last_resort = None;
         for (i, face) in state.db.faces().enumerate() {
             let key = FontKey(i as u64);
             if used.contains(&key) {
@@ -124,21 +121,27 @@ impl FontResolver for FontdbResolver {
                 continue;
             }
 
-            match char_coverage(&state.db, face.id, c) {
-                Coverage::Missing => {}
-                Coverage::LastResort => {
-                    last_resort.get_or_insert((key, face));
-                }
-                Coverage::Mapped => {
-                    log_fallback(base_face, face);
-                    return Some(key);
-                }
+            if !has_char(&state.db, face.id, c) {
+                continue;
             }
+
+            let base_family = base_face
+                .families
+                .iter()
+                .find(|f| f.1 == fontdb::Language::English_UnitedStates)
+                .unwrap_or(&base_face.families[0]);
+
+            let new_family = face
+                .families
+                .iter()
+                .find(|f| f.1 == fontdb::Language::English_UnitedStates)
+                .unwrap_or(&face.families[0]);
+
+            log::warn!("Fallback from {} to {}.", base_family.0, new_family.0);
+            return Some(key);
         }
 
-        let (key, face) = last_resort?;
-        log_fallback(base_face, face);
-        Some(key)
+        None
     }
 
     fn load(&self, key: FontKey) -> Option<FontData> {
@@ -159,31 +162,8 @@ impl FontResolver for FontdbResolver {
     }
 }
 
-fn log_fallback(base_face: &fontdb::FaceInfo, face: &fontdb::FaceInfo) {
-    fn english_family(face: &fontdb::FaceInfo) -> &str {
-        &face
-            .families
-            .iter()
-            .find(|f| f.1 == fontdb::Language::English_UnitedStates)
-            .unwrap_or(&face.families[0])
-            .0
-    }
-    log::warn!(
-        "Fallback from {} to {}.",
-        english_family(base_face),
-        english_family(face)
-    );
-}
-
-enum Coverage {
-    Missing,
-    Mapped,
-    /// Mapped by a last-resort font, such as macOS's `LastResort.otf`.
-    LastResort,
-}
-
 #[inline(never)]
-fn char_coverage(fontdb: &Database, id: ID, c: char) -> Coverage {
+fn has_char(fontdb: &Database, id: ID, c: char) -> bool {
     // Unlike for the main fonts where we use skrifa's owned font abstraction,
     // here we just call `with_face_data` repeatedly so we don't need to call `to_vec`
     // for all fallback fonts.
@@ -192,18 +172,17 @@ fn char_coverage(fontdb: &Database, id: ID, c: char) -> Coverage {
         .with_face_data(id, |data, face_index| {
             let font = skrifa::FontRef::from_index(data, face_index).ok()?;
             skrifa::charmap::Charmap::new(&font).map(c)?;
-            Some(if is_last_resort(&font) {
-                Coverage::LastResort
-            } else {
-                Coverage::Mapped
-            })
+            // Checked only after a match, so faces without the character cost nothing extra.
+            (!is_last_resort(&font)).then_some(())
         })
         .flatten()
-        .unwrap_or(Coverage::Missing)
+        .is_some()
 }
 
-/// Format 13 maps ranges of code points to one glyph. The OpenType spec
-/// describes it for last-resort fonts, which show a placeholder for every code point.
+/// Last-resort fonts, such as macOS's `LastResort.otf`, map every code point
+/// to a placeholder with a format 13 subtable, the format the OpenType spec
+/// describes for them. Like resvg before skrifa read format 13, fallback skips
+/// them, so a missing character keeps the primary font's `.notdef`.
 fn is_last_resort(font: &skrifa::FontRef) -> bool {
     use skrifa::raw::TableProvider;
     use skrifa::raw::tables::cmap::CmapSubtable;
