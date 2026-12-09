@@ -58,7 +58,7 @@ fn draw_children(
                     // If a `clipPath` child also has a `clip-path`
                     // then we should render this child on a new canvas,
                     // clip it, and only then draw it to the `clipPath`.
-                    clip_group(group, clip, transform, pixmap);
+                    clip_group(group, clip, mode, transform, pixmap);
                 } else {
                     draw_children(group, mode, transform, pixmap);
                 }
@@ -71,6 +71,7 @@ fn draw_children(
 fn clip_group(
     children: &usvg::Group,
     clip: &usvg::ClipPath,
+    mode: tiny_skia::BlendMode,
     transform: tiny_skia::Transform,
     pixmap: &mut tiny_skia::PixmapMut,
 ) -> Option<()> {
@@ -85,7 +86,14 @@ fn clip_group(
     apply(clip, transform, &mut clip_pixmap);
 
     let mut paint = tiny_skia::PixmapPaint::default();
-    paint.blend_mode = tiny_skia::BlendMode::Xor;
+    paint.blend_mode = if mode == tiny_skia::BlendMode::Clear {
+        // The outer mask stores inverse coverage. Subtract this child's
+        // coverage without bringing back pixels cleared by another child.
+        tiny_skia::BlendMode::DestinationOut
+    } else {
+        // Intermediate masks store normal coverage.
+        mode
+    };
     pixmap.draw_pixmap(
         0,
         0,
