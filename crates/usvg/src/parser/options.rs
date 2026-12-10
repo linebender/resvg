@@ -94,6 +94,12 @@ pub struct Options {
     /// Default: `(100, 100)`
     pub default_size: Size,
 
+    /// Optional containing viewport for resolving percentage root dimensions,
+    /// including when the document declares a viewBox.
+    ///
+    /// Default: None
+    pub viewport_size: Option<Size>,
+
     /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
     /// certain attributes.
     pub style_sheet: Option<String>,
@@ -116,6 +122,7 @@ impl Default for Options {
             text_rendering: TextRendering::default(),
             image_rendering: ImageRendering::default(),
             default_size: Size::from_wh(100.0, 100.0).unwrap(),
+            viewport_size: None,
             style_sheet: None,
             max_depth: DEFAULT_MAX_DEPTH,
         }

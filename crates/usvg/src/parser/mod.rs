@@ -136,6 +136,7 @@ impl crate::Tree {
             text_rendering: opt.text_rendering,
             image_rendering: opt.image_rendering,
             default_size: opt.default_size,
+            viewport_size: None,
             max_depth: opt.max_depth,
             ..Options::default()
         };
