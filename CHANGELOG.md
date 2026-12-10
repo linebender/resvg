@@ -8,6 +8,11 @@ This changelog also contains important changes in dependencies.
 
 ## [Unreleased]
 
+### Added
+
+- `font-feature-settings` and `font-variant-numeric`.
+  `usvg::TextSpan::font_features` and `usvg::FontFeature`.
+
 ## [0.51.0] 2026-12-07
 
 This release has an MSRV of 1.89.0 for `usvg` and `resvg` and the C API.

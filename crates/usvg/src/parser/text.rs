@@ -288,6 +288,7 @@ fn collect_text_chunks_impl(
             font_size,
             small_caps: parent.find_attribute::<&str>(AId::FontVariant) == Some("small-caps"),
             apply_kerning,
+            font_features: resolve_font_features(parent),
             font_optical_sizing,
             decoration: resolve_decoration(parent, state, cache),
             visible: visibility == Visibility::Visible,
@@ -516,6 +517,83 @@ fn convert_font(node: SvgNode, state: &converter::State) -> Font {
 ///
 /// Syntax: `normal | [ <string> <number> ]#`
 /// Example: `"wght" 700, "wdth" 50`
+/// Resolves `font-variant-numeric` and `font-feature-settings`, in that order,
+/// so that `font-feature-settings` overrides `font-variant-numeric`.
+///
+/// As in CSS, an invalid value is ignored and the inherited one applies.
+fn resolve_font_features(node: SvgNode) -> Vec<FontFeature> {
+    let resolve = |aid: AId, parse: fn(&str) -> Option<Vec<FontFeature>>| {
+        node.ancestors()
+            .filter_map(|n| n.attribute::<&str>(aid))
+            .find_map(parse)
+            .unwrap_or_default()
+    };
+
+    let mut features = resolve(AId::FontVariantNumeric, parse_font_variant_numeric);
+    features.extend(resolve(
+        AId::FontFeatureSettings,
+        parse_font_feature_settings,
+    ));
+    features
+}
+
+fn parse_font_variant_numeric(value: &str) -> Option<Vec<FontFeature>> {
+    if value.trim() == "normal" {
+        return Some(Vec::new());
+    }
+
+    // Each keyword group may appear only once.
+    let mut used_groups = 0u8;
+    let mut features = Vec::new();
+    for keyword in value.split_ascii_whitespace() {
+        let (group, tag) = match keyword {
+            "lining-nums" => (1, b"lnum"),
+            "oldstyle-nums" => (1, b"onum"),
+            "proportional-nums" => (2, b"pnum"),
+            "tabular-nums" => (2, b"tnum"),
+            "diagonal-fractions" => (4, b"frac"),
+            "stacked-fractions" => (4, b"afrc"),
+            "ordinal" => (8, b"ordn"),
+            "slashed-zero" => (16, b"zero"),
+            _ => return None,
+        };
+        if used_groups & group != 0 {
+            return None;
+        }
+        used_groups |= group;
+        features.push(FontFeature::new(*tag, 1));
+    }
+
+    (!features.is_empty()).then_some(features)
+}
+
+fn parse_font_feature_settings(value: &str) -> Option<Vec<FontFeature>> {
+    if value.trim() == "normal" {
+        return Some(Vec::new());
+    }
+
+    value.split(',').map(parse_font_feature).collect()
+}
+
+/// Parses `<string> [ <integer [0,∞]> | on | off ]?`.
+fn parse_font_feature(value: &str) -> Option<FontFeature> {
+    let value = value.trim();
+    let quote = value.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+    let (tag, rest) = value[1..].split_once(quote)?;
+    let tag: [u8; 4] = tag.as_bytes().try_into().ok()?;
+    if !tag.iter().all(|b| (0x20..=0x7E).contains(b)) {
+        return None;
+    }
+
+    let value = match rest.trim() {
+        "" | "on" => 1,
+        "off" => 0,
+        n => n.parse().ok()?,
+    };
+
+    Some(FontFeature::new(tag, value))
+}
+
 fn parse_font_variation_settings(node: SvgNode) -> Vec<FontVariation> {
     let value = if let Some(n) = node
         .ancestors()

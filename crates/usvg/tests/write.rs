@@ -188,6 +188,11 @@ fn preserve_text_in_pattern() {
 }
 
 #[test]
+fn preserve_text_with_font_features() {
+    resave_with_text("preserve-text-with-font-features");
+}
+
+#[test]
 fn preserve_text_simple_case() {
     resave("preserve-text-simple-case");
 }
