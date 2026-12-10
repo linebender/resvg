@@ -1,6 +1,6 @@
 [package]
 name = "usvg"
-version = "0.50.0"
+version = "0.51.0"
 keywords = ["svg"]
 license.workspace = true
 edition = "2024"
@@ -16,6 +16,10 @@ workspace = "../.."
 [[bin]]
 name = "usvg"
 required-features = ["svgz", "text", "system-fonts", "memmap-fonts", "writer"]
+
+[[test]]
+name = "write"
+required-features = ["system-fonts", "writer"]
 
 [dependencies]
 base64 = { version = "0.23", optional = true } # for embedded images
@@ -53,10 +57,12 @@ default = ["svgz", "text", "system-fonts", "memmap-fonts", "writer"]
 svgz = ["flate2"]
 # Enables text-to-path conversion support.
 # Adds around 400KiB to your binary.
-text = ["fontdb", "harfrust", "skrifa", "unicode-bidi", "unicode-script", "unicode-vo", "writer"]
-# Enables system fonts loading.
-system-fonts = ["fontdb/fs", "fontdb/fontconfig"]
-# Enables font files memmaping for faster loading.
-memmap-fonts = ["fontdb/memmap"]
+text = ["harfrust", "skrifa", "unicode-bidi", "unicode-script", "unicode-vo", "writer"]
+# Enables `FontdbResolver`, a font resolver based on `fontdb`.
+fontdb = ["text", "dep:fontdb"]
+# Enables `fontdb` with system fonts loading.
+system-fonts = ["fontdb", "fontdb/fs", "fontdb/fontconfig"]
+# Enables `fontdb` with font files memmaping for faster loading.
+memmap-fonts = ["fontdb", "fontdb/memmap"]
 # Enables converting trees back to SVG.
 writer = ["xmlwriter", "base64"]

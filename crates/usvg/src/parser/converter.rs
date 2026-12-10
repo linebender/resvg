@@ -5,14 +5,12 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
-#[cfg(feature = "text")]
-use fontdb::Database;
 use svgtypes::{Length, LengthUnit as Unit, PaintOrderKind, TransformOrigin};
 use tiny_skia_path::PathBuilder;
 
 use super::svgtree::{self, AId, EId, FromValue, SvgNode};
 use super::units::{self, convert_length};
-use super::{Error, Options, marker};
+use super::{Error, Options, Resolvers, marker};
 use crate::parser::paint_server::process_paint;
 use crate::*;
 
@@ -33,7 +31,8 @@ pub struct State<'a> {
     /// Used only during nested `svg` size resolving.
     /// Width and height can be set independently.
     pub(crate) use_size: (Option<f32>, Option<f32>),
-    pub(crate) opt: &'a Options<'a>,
+    pub(crate) opt: &'a Options,
+    pub(crate) resolvers: &'a Resolvers<'a>,
 }
 
 pub struct Cache<'a> {
@@ -60,13 +59,10 @@ pub struct Cache<'a> {
 }
 
 impl<'a> Cache<'a> {
-    pub(crate) fn new(
-        svg_doc: &'a svgtree::Document<'a>,
-        #[cfg(feature = "text")] fontdb: Arc<Database>,
-    ) -> Self {
+    pub(crate) fn new(svg_doc: &'a svgtree::Document<'a>) -> Self {
         Self {
             #[cfg(feature = "text")]
-            fonts: crate::text::cache::FontCache::new(fontdb),
+            fonts: crate::text::cache::FontCache::default(),
 
             clip_paths: HashMap::new(),
             masks: HashMap::new(),
@@ -285,9 +281,13 @@ impl SvgColorExt for svgtypes::Color {
 ///
 /// - If `Document` doesn't have an SVG node - returns an empty tree.
 /// - If `Document` doesn't have a valid size - returns `Error::InvalidSize`.
-pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<Tree, Error> {
+pub(crate) fn convert_doc(
+    svg_doc: &svgtree::Document,
+    opt: &Options,
+    resolvers: &Resolvers,
+) -> Result<Tree, Error> {
     let svg = svg_doc.root_element();
-    let (size, restore_viewbox) = resolve_svg_size(&svg, opt);
+    let (size, restore_viewbox) = resolve_svg_size(&svg, opt, resolvers);
     let size = size?;
     let view_box = ViewBox {
         rect: svg
@@ -314,7 +314,7 @@ pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<
         masks: Vec::new(),
         filters: Vec::new(),
         #[cfg(feature = "text")]
-        fontdb: opt.fontdb.clone(),
+        fonts: Default::default(),
     };
 
     if !svg.is_visible_element(opt) {
@@ -330,13 +330,10 @@ pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<
         view_box: view_box.rect,
         use_size: (None, None),
         opt,
+        resolvers,
     };
 
-    let mut cache = Cache::new(
-        svg_doc,
-        #[cfg(feature = "text")]
-        opt.fontdb.clone(),
-    );
+    let mut cache = Cache::new(svg_doc);
 
     // The root transform wraps the viewBox mapping, so its origin is resolved
     // against the viewport rather than the viewBox.
@@ -380,12 +377,9 @@ pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<
     tree.root.collect_clip_paths(&mut tree.clip_paths);
     tree.root.collect_masks(&mut tree.masks);
     tree.root.collect_filters(&mut tree.filters);
-
-    // The fontdb might have been mutated and we want to apply these changes to
-    // the tree's fontdb.
     #[cfg(feature = "text")]
     {
-        tree.fontdb = cache.fonts.fontdb;
+        tree.fonts = cache.fonts.into_used_fonts();
     }
 
     if restore_viewbox {
@@ -414,7 +408,11 @@ fn background_path(background_color: svgtypes::Color, area: Rect) -> Option<Path
     Some(path)
 }
 
-fn resolve_svg_size(svg: &SvgNode, opt: &Options) -> (Result<Size, Error>, bool) {
+fn resolve_svg_size(
+    svg: &SvgNode,
+    opt: &Options,
+    resolvers: &Resolvers,
+) -> (Result<Size, Error>, bool) {
     let mut state = State {
         parent_clip_path: None,
         context_element: None,
@@ -424,6 +422,7 @@ fn resolve_svg_size(svg: &SvgNode, opt: &Options) -> (Result<Size, Error>, bool)
         view_box: NonZeroRect::from_xywh(0.0, 0.0, 100.0, 100.0).unwrap(),
         use_size: (None, None),
         opt,
+        resolvers,
     };
 
     let def = Length::new(100.0, Unit::Percent);
@@ -758,7 +757,10 @@ pub(crate) fn convert_group(
     // But `clip-path` can.
 
     let mut clip_path = None;
-    if let Some(link) = node.attribute::<SvgNode>(AId::ClipPath) {
+    if let Some(link) = node
+        .attribute::<SvgNode>(AId::ClipPath)
+        .filter(|link| link.tag_name() == Some(EId::ClipPath))
+    {
         clip_path = super::clippath::convert(link, state, &object_bbox, cache);
         if clip_path.is_none() {
             return None;
@@ -838,10 +840,14 @@ fn convert_path(
         return;
     }
 
+    let visibility: Visibility = node.find_attribute(AId::Visibility).unwrap_or_default();
+    if state.parent_clip_path.is_some() && visibility != Visibility::Visible {
+        return;
+    }
+
     let has_bbox = tiny_skia_path.bounds().width() > 0.0 && tiny_skia_path.bounds().height() > 0.0;
     let mut fill = super::style::resolve_fill(node, has_bbox, state, cache);
     let mut stroke = super::style::resolve_stroke(node, has_bbox, state, cache);
-    let visibility: Visibility = node.find_attribute(AId::Visibility).unwrap_or_default();
     let mut visible = visibility == Visibility::Visible;
     let rendering_mode: ShapeRendering = node
         .find_attribute(AId::ShapeRendering)
