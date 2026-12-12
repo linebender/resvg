@@ -756,7 +756,8 @@ pub(crate) fn convert_group(
     let mut mask = None;
     if state.parent_clip_path.is_none() {
         if let Some(link) = node.attribute::<SvgNode>(AId::Mask) {
-            mask = super::mask::convert(link, state, &object_bbox, cache);
+            let mode = super::mask::mask_mode(node);
+            mask = super::mask::convert(link, state, &object_bbox, mode, cache);
             if mask.is_none() {
                 return None;
             }

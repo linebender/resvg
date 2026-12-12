@@ -493,6 +493,13 @@ use crate::render;
 #[test] fn masking_mask_invalid_child() { assert_eq!(render("tests/masking/mask/invalid-child"), 0); }
 #[test] fn masking_mask_invisible_child_1() { assert_eq!(render("tests/masking/mask/invisible-child-1"), 0); }
 #[test] fn masking_mask_invisible_child_2() { assert_eq!(render("tests/masking/mask/invisible-child-2"), 0); }
+#[test] fn masking_mask_mask_mode_as_attribute() { assert_eq!(render("tests/masking/mask/mask-mode-as-attribute"), 0); }
+#[test] fn masking_mask_mask_mode_on_mask_with_mask() { assert_eq!(render("tests/masking/mask/mask-mode-on-mask-with-mask"), 0); }
+#[test] fn masking_mask_mask_mode_on_shared_mask() { assert_eq!(render("tests/masking/mask/mask-mode-on-shared-mask"), 0); }
+#[test] fn masking_mask_mask_mode_with_an_invalid_value() { assert_eq!(render("tests/masking/mask/mask-mode-with-an-invalid-value"), 0); }
+#[test] fn masking_mask_mask_mode_with_multiple_values() { assert_eq!(render("tests/masking/mask/mask-mode-with-multiple-values"), 0); }
+#[test] fn masking_mask_mask_mode_eq_alpha() { assert_eq!(render("tests/masking/mask/mask-mode=alpha"), 0); }
+#[test] fn masking_mask_mask_mode_eq_luminance() { assert_eq!(render("tests/masking/mask/mask-mode=luminance"), 0); }
 #[test] fn masking_mask_mask_on_child() { assert_eq!(render("tests/masking/mask/mask-on-child"), 0); }
 #[test] fn masking_mask_mask_on_self_with_mask_type_eq_alpha() { assert_eq!(render("tests/masking/mask/mask-on-self-with-mask-type=alpha"), 0); }
 #[test] fn masking_mask_mask_on_self_with_mixed_mask_type() { assert_eq!(render("tests/masking/mask/mask-on-self-with-mixed-mask-type"), 0); }
