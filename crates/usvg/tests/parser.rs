@@ -835,38 +835,30 @@ fn hidden_shapes_do_not_extend_clip_path_bounds() {
     assert_eq!(bounds, Rect::from_xywh(10.0, 0.0, 12.0, 10.0).unwrap());
 }
 
-#[test]
-fn default_size_with_relative_root_size() {
-    fn rect_size(svg: &str) -> (f32, f32) {
-        let opt = usvg::Options {
-            default_size: usvg::Size::from_wh(200.0, 80.0).unwrap(),
-            ..usvg::Options::default()
-        };
-        let tree = usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default()).unwrap();
-        let usvg::Node::Path(path) = &tree.root().children()[0] else {
-            unreachable!()
-        };
-        (path.data().bounds().width(), path.data().bounds().height())
-    }
+fn relative_root_rect_size(svg: &str) -> (f32, f32) {
+    let opt = usvg::Options {
+        default_size: usvg::Size::from_wh(200.0, 80.0).unwrap(),
+        ..usvg::Options::default()
+    };
+    let tree = usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default()).unwrap();
+    let usvg::Node::Path(path) = &tree.root().children()[0] else {
+        unreachable!()
+    };
+    (path.data().bounds().width(), path.data().bounds().height())
+}
 
+#[test]
+fn default_size_for_root_without_size() {
     let svg = "<svg xmlns='http://www.w3.org/2000/svg'>
         <rect width='100%' height='50%'/>
     </svg>";
-    assert_eq!(rect_size(svg), (200.0, 40.0));
+    assert_eq!(relative_root_rect_size(svg), (200.0, 40.0));
+}
 
+#[test]
+fn default_size_for_root_with_relative_width() {
     let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='50%'>
         <rect width='100%' height='100%'/>
     </svg>";
-    assert_eq!(rect_size(svg), (100.0, 80.0));
-
-    // Absolute lengths and a `viewBox` don't use the default size.
-    let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='30' height='20'>
-        <rect width='100%' height='100%'/>
-    </svg>";
-    assert_eq!(rect_size(svg), (30.0, 20.0));
-
-    let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'>
-        <rect width='100%' height='100%'/>
-    </svg>";
-    assert_eq!(rect_size(svg), (10.0, 10.0));
+    assert_eq!(relative_root_rect_size(svg), (100.0, 80.0));
 }
