@@ -29,6 +29,7 @@ it does not shadow Noto Sans in tests).
 
 Last Resort Test
 1. Built with fontTools' `FontBuilder` for these tests: one box glyph, family "Last Resort Test", PostScript name
-"LastResortTest-Regular", and a single format 13 `cmap` subtable (platform 0, encoding 4) that maps every code point
-from U+0000 to U+10FFFF to the box, like macOS's `LastResort.otf`.
+"LastResortTest-Regular", a single format 13 `cmap` subtable (platform 0, encoding 4) that maps every code point
+from U+0000 to U+10FFFF to the box, and bit 14 (last resort font) set in the `head` flags, like macOS's
+`LastResort.otf`.
 2. Licensed under the same terms as resvg (Apache-2.0 OR MIT).
