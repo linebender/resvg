@@ -216,7 +216,7 @@ fn decompress_svgz_with_limit(data: &[u8], limit: u64) -> Result<Vec<u8>, Error>
 }
 
 #[cfg(all(test, feature = "svgz"))]
-mod svgz_tests {
+mod tests {
     use super::{Error, decompress_svgz_with_limit};
     use std::io::Write;
 
