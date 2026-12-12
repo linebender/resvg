@@ -828,7 +828,7 @@ fn collect_normals(
         };
 
         let arclen_accuracy = {
-            let base_arclen_accuracy = 0.5;
+            let base_arclen_accuracy = 0.05;
             // Accuracy depends on a current scale.
             // When we have a tiny path scaled by a large value,
             // we have to increase out accuracy accordingly.
