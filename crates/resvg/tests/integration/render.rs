@@ -290,6 +290,7 @@ use crate::render;
 #[test] fn filters_feTurbulence_stitchTiles_eq_stitch() { assert_eq!(render("tests/filters/feTurbulence/stitchTiles=stitch"), 0); }
 #[test] fn filters_feTurbulence_type_eq_fractalNoise() { assert_eq!(render("tests/filters/feTurbulence/type=fractalNoise"), 0); }
 #[test] fn filters_feTurbulence_type_eq_invalid() { assert_eq!(render("tests/filters/feTurbulence/type=invalid"), 0); }
+#[test] fn filters_filter_FuncIRI_to_a_non_filter_element() { assert_eq!(render("tests/filters/filter/FuncIRI-to-a-non-filter-element"), 0); }
 #[test] fn filters_filter_color_interpolation_filters_eq_sRGB() { assert_eq!(render("tests/filters/filter/color-interpolation-filters=sRGB"), 0); }
 #[test] fn filters_filter_complex_order_and_xlink_href() { assert_eq!(render("tests/filters/filter/complex-order-and-xlink-href"), 0); }
 #[test] fn filters_filter_content_outside_the_canvas_2() { assert_eq!(render("tests/filters/filter/content-outside-the-canvas-2"), 0); }
