@@ -687,7 +687,7 @@ fn node_to_user_coordinates(
             // By the SVG spec, `tspan` doesn't have a bbox and uses the parent `text` bbox.
             // Therefore we have to use text's bbox when converting tspan and flatted text
             // paint servers.
-            let bbox = Some(text.bounding_box);
+            let bbox = cfg!(feature = "text").then_some(text.bounding_box);
 
             // We need to update three things:
             // 1. The fills/strokes of the original elements in the usvg tree.

@@ -6,6 +6,8 @@ use std::sync::Arc;
 use strict_num::NonZeroPositiveF32;
 pub use svgtypes::FontFamily;
 
+#[cfg(feature = "text")]
+use crate::layout::Span;
 use crate::{Fill, Group, NonEmptyString, PaintOrder, Rect, Stroke, TextRendering, Transform};
 
 /// A font stretch property.
@@ -577,6 +579,10 @@ pub enum WritingMode {
 /// A text element.
 ///
 /// `text` element in SVG.
+///
+/// Without the `text` build feature, text is not laid out: only its content is available,
+/// [`Text::flattened`] is empty and the text has no bounding boxes. Paint servers that depend
+/// on the text's `objectBoundingBox` therefore cannot be resolved.
 #[derive(Clone, Debug)]
 pub struct Text {
     pub(crate) id: String,
@@ -593,7 +599,7 @@ pub struct Text {
     pub(crate) abs_stroke_bounding_box: Rect,
     pub(crate) flattened: Box<Group>,
     #[cfg(feature = "text")]
-    pub(crate) layouted: Vec<crate::layout::Span>,
+    pub(crate) layouted: Vec<Span>,
 }
 
 impl Text {
@@ -662,9 +668,7 @@ impl Text {
     /// [here](https://razrfalcon.github.io/notes-on-svg-parsing/text/bbox.html).
     ///
     /// `objectBoundingBox` in SVG terms. Meaning it isn't affected by parent transforms.
-    ///
-    /// Returns `None` when the `text` build feature was disabled.
-    /// This is because we have to perform a text layout before calculating a bounding box.
+    #[cfg(feature = "text")]
     pub fn bounding_box(&self) -> Rect {
         self.bounding_box
     }
@@ -672,6 +676,7 @@ impl Text {
     /// Element's text bounding box in canvas coordinates.
     ///
     /// `userSpaceOnUse` in SVG terms.
+    #[cfg(feature = "text")]
     pub fn abs_bounding_box(&self) -> Rect {
         self.abs_bounding_box
     }
@@ -681,11 +686,13 @@ impl Text {
     /// Similar to `bounding_box`, but includes stroke.
     ///
     /// Will have the same value as `bounding_box` when path has no stroke.
+    #[cfg(feature = "text")]
     pub fn stroke_bounding_box(&self) -> Rect {
         self.stroke_bounding_box
     }
 
     /// Element's bounding box including stroke in canvas coordinates.
+    #[cfg(feature = "text")]
     pub fn abs_stroke_bounding_box(&self) -> Rect {
         self.abs_stroke_bounding_box
     }
@@ -716,7 +723,7 @@ impl Text {
     /// to the glyphs that make up the text. If you just need the
     /// outlines of the text, you should use `flattened` instead.
     #[cfg(feature = "text")]
-    pub fn layouted(&self) -> &[crate::layout::Span] {
+    pub fn layouted(&self) -> &[Span] {
         &self.layouted
     }
 

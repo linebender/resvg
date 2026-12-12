@@ -965,7 +965,7 @@ impl Node {
             Node::Group(group) => group.bounding_box(),
             Node::Path(path) => path.bounding_box(),
             Node::Image(image) => Some(image.bounding_box()),
-            Node::Text(text) => Some(text.bounding_box()),
+            Node::Text(text) => cfg!(feature = "text").then_some(text.bounding_box),
         }
     }
 
@@ -975,7 +975,7 @@ impl Node {
             Node::Group(group) => group.abs_bounding_box(),
             Node::Path(path) => path.abs_bounding_box(),
             Node::Image(image) => Some(image.abs_bounding_box()),
-            Node::Text(text) => Some(text.abs_bounding_box()),
+            Node::Text(text) => cfg!(feature = "text").then_some(text.abs_bounding_box),
         }
     }
 
@@ -986,7 +986,7 @@ impl Node {
             Node::Path(path) => path.stroke_bounding_box(),
             // Image cannot be stroked.
             Node::Image(image) => Some(image.bounding_box()),
-            Node::Text(text) => Some(text.stroke_bounding_box()),
+            Node::Text(text) => cfg!(feature = "text").then_some(text.stroke_bounding_box),
         }
     }
 
@@ -997,7 +997,7 @@ impl Node {
             Node::Path(path) => path.abs_stroke_bounding_box(),
             // Image cannot be stroked.
             Node::Image(image) => Some(image.abs_bounding_box()),
-            Node::Text(text) => Some(text.abs_stroke_bounding_box()),
+            Node::Text(text) => cfg!(feature = "text").then_some(text.abs_stroke_bounding_box),
         }
     }
 
@@ -1013,7 +1013,9 @@ impl Node {
             // Hor/ver path without stroke can return None. This is expected.
             Node::Path(path) => path.abs_bounding_box()?.to_non_zero_rect(),
             Node::Image(image) => image.abs_bounding_box().to_non_zero_rect(),
-            Node::Text(text) => text.abs_bounding_box().to_non_zero_rect(),
+            Node::Text(text) => cfg!(feature = "text")
+                .then_some(text.abs_bounding_box)?
+                .to_non_zero_rect(),
         }
     }
 

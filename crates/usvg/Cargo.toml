@@ -15,7 +15,7 @@ workspace = "../.."
 
 [[bin]]
 name = "usvg"
-required-features = ["svgz", "text", "system-fonts", "memmap-fonts"]
+required-features = ["svgz", "text", "system-fonts", "memmap-fonts", "writer"]
 
 [[test]]
 name = "write"
@@ -52,10 +52,11 @@ unicode-vo = { version = "0.1", optional = true }
 once_cell = "1.21"
 
 [features]
-default = ["svgz", "text", "system-fonts", "memmap-fonts"]
+default = ["svgz", "text", "system-fonts", "memmap-fonts", "writer"]
 # Enables SVGZ decoding
 svgz = ["flate2"]
 # Enables text shaping and layout support.
+# Without it, text elements are still parsed, but have no geometry.
 # Adds around 400KiB to your binary.
 text = ["harfrust", "skrifa", "unicode-bidi", "unicode-script", "unicode-vo", "writer"]
 # Enables `FontdbResolver`, a font resolver based on `fontdb`.
