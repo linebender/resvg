@@ -433,6 +433,7 @@ use crate::render;
 #[test] fn masking_clipPath_clip_path_on_child() { assert_eq!(render("tests/masking/clipPath/clip-path-on-child"), 0); }
 #[test] fn masking_clipPath_clip_path_on_children_referencing_a_non_clipPath_element() { assert_eq!(render("tests/masking/clipPath/clip-path-on-children-referencing-a-non-clipPath-element"), 0); }
 #[test] fn masking_clipPath_clip_path_on_children() { assert_eq!(render("tests/masking/clipPath/clip-path-on-children"), 0); }
+#[test] fn masking_clipPath_clip_path_on_overlapping_child() { assert_eq!(render("tests/masking/clipPath/clip-path-on-overlapping-child"), 0); }
 #[test] fn masking_clipPath_clip_path_on_self_2() { assert_eq!(render("tests/masking/clipPath/clip-path-on-self-2"), 0); }
 #[test] fn masking_clipPath_clip_path_on_self_referencing_a_non_clipPath_element() { assert_eq!(render("tests/masking/clipPath/clip-path-on-self-referencing-a-non-clipPath-element"), 0); }
 #[test] fn masking_clipPath_clip_path_on_self() { assert_eq!(render("tests/masking/clipPath/clip-path-on-self"), 0); }
