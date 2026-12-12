@@ -37,6 +37,9 @@ pub enum Error {
     /// Compressed SVG must use the GZip algorithm.
     MalformedGZip,
 
+    /// We do not allow SVGZ data that decompresses to more than 1 GiB for security reasons.
+    SvgzDecompressionLimitReached,
+
     /// We do not allow SVG with more than 1_000_000 elements for security reasons.
     ElementsLimitReached,
 
@@ -68,6 +71,9 @@ impl std::fmt::Display for Error {
             }
             Error::MalformedGZip => {
                 write!(f, "provided data has a malformed GZip content")
+            }
+            Error::SvgzDecompressionLimitReached => {
+                write!(f, "the maximum decompressed SVGZ size has been reached")
             }
             Error::ElementsLimitReached => {
                 write!(f, "the maximum number of SVG elements has been reached")
@@ -182,15 +188,56 @@ impl crate::Tree {
     }
 }
 
+// TODO: The limit applies to each decompression separately. A nested SVGZ image in a `data:` URL
+// gets its own limit while its parent's decompressed data is still alive, so the total can grow
+// with the nesting depth. A budget shared by the whole document would bound it.
+#[cfg(feature = "svgz")]
+const SVGZ_DECOMPRESSION_LIMIT: u64 = 1024 * 1024 * 1024;
+
 /// Decompresses an SVGZ file.
 #[cfg(feature = "svgz")]
 pub fn decompress_svgz(data: &[u8]) -> Result<Vec<u8>, Error> {
+    decompress_svgz_with_limit(data, SVGZ_DECOMPRESSION_LIMIT)
+}
+
+#[cfg(feature = "svgz")]
+fn decompress_svgz_with_limit(data: &[u8], limit: u64) -> Result<Vec<u8>, Error> {
     use std::io::Read;
 
-    let mut decoder = flate2::read::GzDecoder::new(data);
+    let decoder = flate2::read::GzDecoder::new(data);
     let mut decoded = Vec::with_capacity(data.len() * 2);
     decoder
+        .take(limit + 1)
         .read_to_end(&mut decoded)
         .map_err(|_| Error::MalformedGZip)?;
+
+    if decoded.len() as u64 > limit {
+        return Err(Error::SvgzDecompressionLimitReached);
+    }
+
     Ok(decoded)
+}
+
+#[cfg(all(test, feature = "svgz"))]
+mod tests {
+    use super::{Error, decompress_svgz_with_limit};
+    use std::io::Write;
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn accepts_data_at_the_limit() {
+        let decoded = decompress_svgz_with_limit(&gzip(&[0; 1024]), 1024).unwrap();
+        assert_eq!(decoded.len(), 1024);
+    }
+
+    #[test]
+    fn rejects_data_over_the_limit() {
+        let result = decompress_svgz_with_limit(&gzip(&[0; 1025]), 1024);
+        assert!(matches!(result, Err(Error::SvgzDecompressionLimitReached)));
+    }
 }

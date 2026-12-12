@@ -58,6 +58,10 @@ typedef enum {
      * Failed to parse an SVG data.
      */
     RESVG_ERROR_PARSING_FAILED,
+    /**
+     * We do not allow SVGZ data that decompresses to more than 1 GiB for security reasons.
+     */
+    RESVG_ERROR_SVGZ_DECOMPRESSION_LIMIT_REACHED,
 } resvg_error;
 
 /**
