@@ -862,3 +862,28 @@ fn default_size_for_root_with_relative_width() {
     </svg>";
     assert_eq!(relative_root_rect_size(svg), (100.0, 80.0));
 }
+
+#[test]
+fn markers_do_not_extend_bounding_boxes() {
+    let svg = "
+        <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>
+            <marker id='marker1' markerUnits='userSpaceOnUse' markerWidth='40' markerHeight='10'>
+                <rect width='40' height='10'/>
+            </marker>
+            <g id='g1' transform='translate(3 5)'>
+                <path id='path1' d='M 10 10 L 20 20 L 30 10' stroke='black' marker-end='url(#marker1)'/>
+            </g>
+        </svg>";
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+    let usvg::Node::Group(group) = tree.node_by_id("g1").unwrap() else {
+        unreachable!()
+    };
+    let path = tree.node_by_id("path1").unwrap();
+    assert_eq!(group.abs_bounding_box(), path.abs_bounding_box());
+    assert_eq!(group.stroke_bounding_box(), path.stroke_bounding_box());
+    assert_eq!(
+        group.abs_stroke_bounding_box(),
+        path.abs_stroke_bounding_box()
+    );
+}
