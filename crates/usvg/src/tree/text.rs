@@ -580,9 +580,7 @@ pub enum WritingMode {
 ///
 /// `text` element in SVG.
 ///
-/// Without the `text` build feature, text is not laid out: only its content is available,
-/// [`Text::flattened`] is empty and the text has no bounding boxes. Paint servers that depend
-/// on the text's `objectBoundingBox` therefore cannot be resolved.
+/// Without the `text` build feature, text is parsed but not laid out.
 #[derive(Clone, Debug)]
 pub struct Text {
     pub(crate) id: String,
