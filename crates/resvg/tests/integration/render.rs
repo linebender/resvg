@@ -863,6 +863,7 @@ use crate::render;
 #[test] fn painting_marker_recursive_3() { assert_eq!(render("tests/painting/marker/recursive-3"), 0); }
 #[test] fn painting_marker_recursive_4() { assert_eq!(render("tests/painting/marker/recursive-4"), 0); }
 #[test] fn painting_marker_recursive_5() { assert_eq!(render("tests/painting/marker/recursive-5"), 0); }
+#[test] fn painting_marker_recursive_reference_via_display_none_element() { assert_eq!(render("tests/painting/marker/recursive-reference-via-display-none-element"), 0); }
 #[test] fn painting_marker_recursive_via_mask() { assert_eq!(render("tests/painting/marker/recursive-via-mask"), 0); }
 #[test] fn painting_marker_recursive_via_pattern() { assert_eq!(render("tests/painting/marker/recursive-via-pattern"), 0); }
 #[test] fn painting_marker_target_with_subpaths_1() { assert_eq!(render("tests/painting/marker/target-with-subpaths-1"), 0); }
