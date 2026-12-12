@@ -55,7 +55,8 @@ once_cell = "1.21"
 default = ["svgz", "text", "system-fonts", "memmap-fonts", "writer"]
 # Enables SVGZ decoding
 svgz = ["flate2"]
-# Enables text-to-path conversion support.
+# Enables text shaping and layout support.
+# Without it, text elements are still parsed, but have no geometry.
 # Adds around 400KiB to your binary.
 text = ["harfrust", "skrifa", "unicode-bidi", "unicode-script", "unicode-vo", "writer"]
 # Enables `FontdbResolver`, a font resolver based on `fontdb`.

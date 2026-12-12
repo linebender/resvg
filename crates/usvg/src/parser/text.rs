@@ -121,7 +121,7 @@ pub(crate) fn convert(
 
     let dummy = Rect::from_xywh(0.0, 0.0, 0.0, 0.0).unwrap();
 
-    let mut text = Text {
+    let text = Text {
         id,
         rendering_mode,
         dx: pos_list.iter().map(|v| v.dx.unwrap_or(0.0)).collect(),
@@ -136,9 +136,13 @@ pub(crate) fn convert(
         stroke_bounding_box: dummy,
         abs_stroke_bounding_box: dummy,
         flattened: Box::new(Group::empty()),
+        #[cfg(feature = "text")]
         layouted: vec![],
     };
 
+    #[cfg(feature = "text")]
+    let mut text = text;
+    #[cfg(feature = "text")]
     if text::convert(&mut text, state.resolvers.font, cache).is_none() {
         return;
     }

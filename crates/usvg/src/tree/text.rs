@@ -579,6 +579,8 @@ pub enum WritingMode {
 /// A text element.
 ///
 /// `text` element in SVG.
+///
+/// Without the `text` build feature, text is parsed but not laid out.
 #[derive(Clone, Debug)]
 pub struct Text {
     pub(crate) id: String,
@@ -664,9 +666,7 @@ impl Text {
     /// [here](https://razrfalcon.github.io/notes-on-svg-parsing/text/bbox.html).
     ///
     /// `objectBoundingBox` in SVG terms. Meaning it isn't affected by parent transforms.
-    ///
-    /// Returns `None` when the `text` build feature was disabled.
-    /// This is because we have to perform a text layout before calculating a bounding box.
+    #[cfg(feature = "text")]
     pub fn bounding_box(&self) -> Rect {
         self.bounding_box
     }
@@ -674,6 +674,7 @@ impl Text {
     /// Element's text bounding box in canvas coordinates.
     ///
     /// `userSpaceOnUse` in SVG terms.
+    #[cfg(feature = "text")]
     pub fn abs_bounding_box(&self) -> Rect {
         self.abs_bounding_box
     }
@@ -683,11 +684,13 @@ impl Text {
     /// Similar to `bounding_box`, but includes stroke.
     ///
     /// Will have the same value as `bounding_box` when path has no stroke.
+    #[cfg(feature = "text")]
     pub fn stroke_bounding_box(&self) -> Rect {
         self.stroke_bounding_box
     }
 
     /// Element's bounding box including stroke in canvas coordinates.
+    #[cfg(feature = "text")]
     pub fn abs_stroke_bounding_box(&self) -> Rect {
         self.abs_stroke_bounding_box
     }
