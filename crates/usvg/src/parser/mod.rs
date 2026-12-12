@@ -188,6 +188,9 @@ impl crate::Tree {
     }
 }
 
+// TODO: The limit applies to each decompression separately. A nested SVGZ image in a `data:` URL
+// gets its own limit while its parent's decompressed data is still alive, so the total can grow
+// with the nesting depth. A budget shared by the whole document would bound it.
 #[cfg(feature = "svgz")]
 const SVGZ_DECOMPRESSION_LIMIT: u64 = 1024 * 1024 * 1024;
 
