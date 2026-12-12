@@ -880,6 +880,7 @@ use crate::render;
 #[test] fn painting_marker_with_a_large_stroke() { assert_eq!(render("tests/painting/marker/with-a-large-stroke"), 0); }
 #[test] fn painting_marker_with_a_text_child() { assert_eq!(render("tests/painting/marker/with-a-text-child"), 0); }
 #[test] fn painting_marker_with_an_image_child() { assert_eq!(render("tests/painting/marker/with-an-image-child"), 0); }
+#[test] fn painting_marker_with_filter() { assert_eq!(render("tests/painting/marker/with-filter"), 0); }
 #[test] fn painting_marker_with_invalid_markerUnits() { assert_eq!(render("tests/painting/marker/with-invalid-markerUnits"), 0); }
 #[test] fn painting_marker_with_markerUnits_eq_userSpaceOnUse() { assert_eq!(render("tests/painting/marker/with-markerUnits=userSpaceOnUse"), 0); }
 #[test] fn painting_marker_with_viewBox_1() { assert_eq!(render("tests/painting/marker/with-viewBox-1"), 0); }

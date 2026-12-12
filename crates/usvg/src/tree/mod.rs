@@ -1185,10 +1185,7 @@ impl Group {
     /// Can be set to `None` in case of an empty group.
     pub fn bounding_box(&self) -> Option<Rect> {
         *self.bounding_boxes().bounding_box.get_or_init(|| {
-            self.union_of_children(|child| {
-                if matches!(child, Node::Group(group) if group.is_marker_group) {
-                    return None;
-                }
+            self.union_of_children_without_markers(|child| {
                 Some(child.to_parent_coordinates(child.bounding_box()?))
             })
         })
@@ -1198,14 +1195,10 @@ impl Group {
     ///
     /// `userSpaceOnUse` in SVG terms.
     pub fn abs_bounding_box(&self) -> Option<Rect> {
-        *self.bounding_boxes().abs_bounding_box.get_or_init(|| {
-            self.union_of_children(|child| {
-                if matches!(child, Node::Group(group) if group.is_marker_group) {
-                    return None;
-                }
-                child.abs_bounding_box()
-            })
-        })
+        *self
+            .bounding_boxes()
+            .abs_bounding_box
+            .get_or_init(|| self.union_of_children_without_markers(Node::abs_bounding_box))
     }
 
     /// Element's object bounding box including stroke.
@@ -1213,7 +1206,7 @@ impl Group {
     /// Similar to `bounding_box`, but includes stroke.
     pub fn stroke_bounding_box(&self) -> Option<Rect> {
         *self.bounding_boxes().stroke_bounding_box.get_or_init(|| {
-            self.union_of_children(|child| {
+            self.union_of_children_without_markers(|child| {
                 Some(child.to_parent_coordinates(child.stroke_bounding_box()?))
             })
         })
@@ -1226,7 +1219,7 @@ impl Group {
         *self
             .bounding_boxes()
             .abs_stroke_bounding_box
-            .get_or_init(|| self.union_of_children(Node::abs_stroke_bounding_box))
+            .get_or_init(|| self.union_of_children_without_markers(Node::abs_stroke_bounding_box))
     }
 
     /// Element's "layer" bounding box in object units.
@@ -1945,6 +1938,13 @@ impl Group {
             }
         }
         bbox.to_rect()
+    }
+
+    fn union_of_children_without_markers(&self, f: impl Fn(&Node) -> Option<Rect>) -> Option<Rect> {
+        self.union_of_children(|child| match child {
+            Node::Group(group) if group.is_marker_group => None,
+            _ => f(child),
+        })
     }
 
     fn calculate_layer_bounding_box(&self) -> Option<NonZeroRect> {
