@@ -169,9 +169,9 @@ pub(crate) fn mask_mode(node: SvgNode) -> Option<MaskType> {
         .attribute::<&str>(AId::MaskMode)?
         .split(',')
         .map(|mode| match mode.trim() {
-            mode if mode.eq_ignore_ascii_case("alpha") => Some(Some(MaskType::Alpha)),
-            mode if mode.eq_ignore_ascii_case("luminance") => Some(Some(MaskType::Luminance)),
-            mode if mode.eq_ignore_ascii_case("match-source") => Some(None),
+            "alpha" => Some(Some(MaskType::Alpha)),
+            "luminance" => Some(Some(MaskType::Luminance)),
+            "match-source" => Some(None),
             _ => None,
         })
         .collect();
