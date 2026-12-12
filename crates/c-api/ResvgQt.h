@@ -84,7 +84,7 @@ static QString errorToString(const int err)
         case RESVG_ERROR_PARSING_FAILED :
             return QLatin1String("Failed to parse an SVG data.");
         case RESVG_ERROR_SVGZ_DECOMPRESSION_LIMIT_REACHED :
-            return QLatin1String("SVGZ data decompressed into too much data.");
+            return QLatin1String("Decompressed SVGZ data is too large.");
     }
 
     Q_UNREACHABLE();

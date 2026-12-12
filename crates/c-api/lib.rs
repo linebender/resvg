@@ -38,7 +38,7 @@ pub enum resvg_error {
     INVALID_SIZE,
     /// Failed to parse an SVG data.
     PARSING_FAILED,
-    /// A decompressed SVGZ file exceeded the size limit.
+    /// We do not allow SVGZ data that decompresses to more than 1 GiB for security reasons.
     SVGZ_DECOMPRESSION_LIMIT_REACHED,
 }
 
