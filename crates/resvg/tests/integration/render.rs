@@ -495,6 +495,7 @@ use crate::render;
 #[test] fn masking_mask_mask_mode_as_attribute() { assert_eq!(render("tests/masking/mask/mask-mode-as-attribute"), 0); }
 #[test] fn masking_mask_mask_mode_on_mask_with_mask() { assert_eq!(render("tests/masking/mask/mask-mode-on-mask-with-mask"), 0); }
 #[test] fn masking_mask_mask_mode_on_shared_mask() { assert_eq!(render("tests/masking/mask/mask-mode-on-shared-mask"), 0); }
+#[test] fn masking_mask_mask_mode_with_an_invalid_value() { assert_eq!(render("tests/masking/mask/mask-mode-with-an-invalid-value"), 0); }
 #[test] fn masking_mask_mask_mode_with_multiple_values() { assert_eq!(render("tests/masking/mask/mask-mode-with-multiple-values"), 0); }
 #[test] fn masking_mask_mask_mode_eq_alpha() { assert_eq!(render("tests/masking/mask/mask-mode=alpha"), 0); }
 #[test] fn masking_mask_mask_mode_eq_luminance() { assert_eq!(render("tests/masking/mask/mask-mode=luminance"), 0); }
