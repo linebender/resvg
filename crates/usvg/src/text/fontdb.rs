@@ -171,8 +171,17 @@ fn has_char(fontdb: &Database, id: ID, c: char) -> bool {
     fontdb
         .with_face_data(id, |data, face_index| {
             let font = skrifa::FontRef::from_index(data, face_index).ok()?;
-            skrifa::charmap::Charmap::new(&font).map(c)
+            skrifa::charmap::Charmap::new(&font).map(c)?;
+            (!is_last_resort(&font)).then_some(())
         })
         .flatten()
         .is_some()
+}
+
+fn is_last_resort(font: &skrifa::FontRef) -> bool {
+    use skrifa::raw::TableProvider;
+    use skrifa::raw::tables::head::Flags;
+
+    font.head()
+        .is_ok_and(|head| head.flags().contains(Flags::LAST_RESORT_FONT))
 }
