@@ -772,7 +772,6 @@ pub(crate) fn convert_group(
                 if let Ok(f) = super::filter::convert(node, state, object_bbox(), cache) {
                     filters = f;
                 } else {
-                    // No usable filter remains after a resolved filter failed conversion.
                     return None;
                 }
             }

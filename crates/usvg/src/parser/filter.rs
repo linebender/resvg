@@ -93,12 +93,10 @@ pub(crate) fn convert(
                     .element_by_id(url)
                     .filter(|link| link.tag_name() == Some(EId::Filter))
                 else {
-                    // An unresolved filter reference disables the entire filter list.
                     return Ok(Vec::new());
                 };
                 match convert_url(link, state, object_bbox, cache) {
-                    Ok(Some(filter)) => filters.push(filter),
-                    Ok(None) => {}
+                    Ok(filter) => filters.push(filter),
                     Err(()) => has_invalid_filters = true,
                 }
 
@@ -135,7 +133,6 @@ pub(crate) fn convert(
         }));
     }
 
-    // A resolved filter with an invalid region can suppress painting.
     if filters.is_empty() && has_invalid_filters {
         return Err(());
     }
@@ -148,7 +145,7 @@ fn convert_url(
     state: &converter::State,
     object_bbox: Option<NonZeroRect>,
     cache: &mut converter::Cache,
-) -> Result<Option<Arc<Filter>>, ()> {
+) -> Result<Arc<Filter>, ()> {
     let units = convert_units(node, AId::FilterUnits, Units::ObjectBoundingBox);
     let primitive_units = convert_units(node, AId::PrimitiveUnits, Units::UserSpaceOnUse);
 
@@ -160,7 +157,7 @@ fn convert_url(
     let cacheable = units == Units::UserSpaceOnUse && primitive_units == Units::UserSpaceOnUse;
     if cacheable {
         if let Some(filter) = cache.filters.get(node.element_id()) {
-            return Ok(Some(filter.clone()));
+            return Ok(filter.clone());
         }
     }
 
@@ -240,7 +237,7 @@ fn convert_url(
 
     cache.filters.insert(id_copy, filter.clone());
 
-    Ok(Some(filter))
+    Ok(filter)
 }
 
 fn find_filter_with_primitives<'a>(node: SvgNode<'a, 'a>) -> Option<SvgNode<'a, 'a>> {
