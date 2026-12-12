@@ -777,7 +777,7 @@ impl AId {
                 | AId::MarkerStart
                 | AId::Mask
                 | AId::MaskType
-                | AId::MaskMode
+                | AId::MaskMode // technically not presentation
                 | AId::MixBlendMode // technically not presentation
                 | AId::Opacity
                 | AId::Overflow
