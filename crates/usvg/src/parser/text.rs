@@ -292,6 +292,7 @@ fn collect_text_chunks_impl(
             font_size,
             small_caps: parent.find_attribute::<&str>(AId::FontVariant) == Some("small-caps"),
             apply_kerning,
+            font_features: resolve_font_features(parent),
             font_optical_sizing,
             decoration: resolve_decoration(parent, state, cache),
             visible: visibility == Visibility::Visible,
@@ -514,6 +515,26 @@ fn convert_font(node: SvgNode, state: &converter::State) -> Font {
         weight: weight.round() as u16,
         variations,
     }
+}
+
+fn resolve_font_features(node: SvgNode) -> Vec<FontFeature> {
+    let numeric = node
+        .find_attribute(AId::FontVariantNumeric)
+        .and_then(|v| svgtypes::parse_font_variant_numeric(v).ok());
+    let settings = node
+        .find_attribute(AId::FontFeatureSettings)
+        .and_then(|v| svgtypes::parse_font_feature_settings(v).ok());
+
+    let features: std::collections::BTreeMap<_, _> = numeric
+        .into_iter()
+        .chain(settings)
+        .flatten()
+        .map(|f| (f.tag, f.value))
+        .collect();
+    features
+        .into_iter()
+        .map(|(tag, value)| FontFeature { tag, value })
+        .collect()
 }
 
 /// Parses the `font-variation-settings` CSS property.

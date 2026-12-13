@@ -766,6 +766,8 @@ impl AId {
                 | AId::FontVariant
                 | AId::FontWeight
                 | AId::FontVariationSettings
+                | AId::FontFeatureSettings // technically not presentation
+                | AId::FontVariantNumeric // technically not presentation
                 | AId::GlyphOrientationHorizontal
                 | AId::GlyphOrientationVertical
                 | AId::ImageRendering
@@ -843,6 +845,8 @@ impl AId {
                 | AId::FontStretch
                 | AId::FontStyle
                 | AId::FontVariant
+                | AId::FontVariantNumeric
+                | AId::FontFeatureSettings
                 | AId::FontWeight
                 | AId::ImageRendering
                 | AId::Kerning

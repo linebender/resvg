@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use strict_num::NonZeroPositiveF32;
-pub use svgtypes::FontFamily;
+pub use svgtypes::{FontFamily, FontFeature};
 
 #[cfg(feature = "text")]
 use crate::layout::Span;
@@ -344,6 +344,7 @@ pub struct TextSpan {
     pub(crate) font_size: NonZeroPositiveF32,
     pub(crate) small_caps: bool,
     pub(crate) apply_kerning: bool,
+    pub(crate) font_features: Vec<FontFeature>,
     pub(crate) font_optical_sizing: FontOpticalSizing,
     pub(crate) decoration: TextDecoration,
     pub(crate) dominant_baseline: DominantBaseline,
@@ -408,6 +409,11 @@ impl TextSpan {
     /// Supports both `kerning` and `font-kerning` properties.
     pub fn apply_kerning(&self) -> bool {
         self.apply_kerning
+    }
+
+    /// OpenType feature settings, one per tag.
+    pub fn font_features(&self) -> &[FontFeature] {
+        &self.font_features
     }
 
     /// Font optical sizing mode.
