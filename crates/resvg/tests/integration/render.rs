@@ -1473,6 +1473,7 @@ use crate::render;
 #[test] fn text_baseline_shift_nested_super() { assert_eq!(render("tests/text/baseline-shift/nested-super"), 0); }
 #[test] fn text_baseline_shift_nested_with_baseline_1() { assert_eq!(render("tests/text/baseline-shift/nested-with-baseline-1"), 0); }
 #[test] fn text_baseline_shift_nested_with_baseline_2() { assert_eq!(render("tests/text/baseline-shift/nested-with-baseline-2"), 0); }
+#[test] fn text_baseline_shift_object_bounding_box() { assert_eq!(render("tests/text/baseline-shift/object-bounding-box"), 0); }
 #[test] fn text_baseline_shift_sub_without_OS2_table() { assert_eq!(render("tests/text/baseline-shift/sub-without-OS2-table"), 0); }
 #[test] fn text_baseline_shift_sub() { assert_eq!(render("tests/text/baseline-shift/sub"), 0); }
 #[test] fn text_baseline_shift_super_without_OS2_table() { assert_eq!(render("tests/text/baseline-shift/super-without-OS2-table"), 0); }

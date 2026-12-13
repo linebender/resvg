@@ -379,13 +379,11 @@ fn convert_span(
     let mut bboxes_builder = tiny_skia_path::PathBuilder::new();
 
     for cluster in clusters {
-        if !cluster.visible {
+        if !cluster.visible || !span_contains(span, cluster.byte_idx) {
             continue;
         }
 
-        if span_contains(span, cluster.byte_idx) {
-            span_clusters.push(cluster.clone());
-        }
+        span_clusters.push(cluster.clone());
 
         let mut advance = cluster.advance;
         if advance <= 0.0 {
