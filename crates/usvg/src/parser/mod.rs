@@ -13,15 +13,14 @@ mod shapes;
 mod style;
 mod svgtree;
 mod switch;
+mod text;
 mod units;
 mod use_node;
 
 #[cfg(feature = "text")]
-mod text;
-#[cfg(feature = "text")]
 pub(crate) use converter::Cache;
 pub use image::{ImageHrefDataResolverFn, ImageHrefResolver, ImageHrefStringResolverFn};
-pub use options::{DEFAULT_MAX_DEPTH, Options};
+pub use options::{DEFAULT_MAX_DEPTH, Options, Resolvers};
 #[cfg(feature = "writer")]
 pub(crate) use svgtree::{AId, EId};
 
@@ -36,6 +35,9 @@ pub enum Error {
 
     /// Compressed SVG must use the GZip algorithm.
     MalformedGZip,
+
+    /// We do not allow SVGZ data that decompresses to more than 1 GiB for security reasons.
+    SvgzDecompressionLimitReached,
 
     /// We do not allow SVG with more than 1_000_000 elements for security reasons.
     ElementsLimitReached,
@@ -68,6 +70,9 @@ impl std::fmt::Display for Error {
             }
             Error::MalformedGZip => {
                 write!(f, "provided data has a malformed GZip content")
+            }
+            Error::SvgzDecompressionLimitReached => {
+                write!(f, "the maximum decompressed SVGZ size has been reached")
             }
             Error::ElementsLimitReached => {
                 write!(f, "the maximum number of SVG elements has been reached")
@@ -102,27 +107,31 @@ impl crate::Tree {
     /// Parses `Tree` from an SVG data.
     ///
     /// Can contain an SVG string or a gzip compressed data.
-    pub fn from_data(data: &[u8], opt: &Options) -> Result<Self, Error> {
+    pub fn from_data(data: &[u8], opt: &Options, resolvers: &Resolvers) -> Result<Self, Error> {
         if data.starts_with(&[0x1f, 0x8b]) {
             #[cfg(feature = "svgz")]
             {
                 let data = decompress_svgz(data)?;
                 let text = std::str::from_utf8(&data).map_err(|_| Error::NotAnUtf8Str)?;
-                Self::from_str(text, opt)
+                Self::from_str(text, opt, resolvers)
             }
 
             #[cfg(not(feature = "svgz"))]
             Err(Error::SvgzFeatureNotEnabled)
         } else {
             let text = std::str::from_utf8(data).map_err(|_| Error::NotAnUtf8Str)?;
-            Self::from_str(text, opt)
+            Self::from_str(text, opt, resolvers)
         }
     }
 
     /// Similar to the `from_data` method, except that it ignores all `image` elements linking to
     /// external files, as required by the SVG specification when SVG files are loaded
     /// for `<image href="..." />` tags.
-    pub fn from_data_nested(data: &[u8], opt: &Options) -> Result<Self, Error> {
+    pub fn from_data_nested(
+        data: &[u8],
+        opt: &Options,
+        resolvers: &Resolvers,
+    ) -> Result<Self, Error> {
         let nested_opt = Options {
             resources_dir: None,
             dpi: opt.dpi,
@@ -132,32 +141,25 @@ impl crate::Tree {
             text_rendering: opt.text_rendering,
             image_rendering: opt.image_rendering,
             default_size: opt.default_size,
-            image_href_resolver: ImageHrefResolver {
-                resolve_data: Box::new(|a, b, c| (opt.image_href_resolver.resolve_data)(a, b, c)),
-                // External images should be ignored.
-                resolve_string: Box::new(|_, _| None),
-            },
-            // In the referenced SVG, we start with the unmodified user-provided
-            // fontdb, not the one from the cache.
-            #[cfg(feature = "text")]
-            fontdb: opt.fontdb.clone(),
-            // Can't clone the resolver, so we create a new one that forwards to it.
-            #[cfg(feature = "text")]
-            font_resolver: crate::FontResolver {
-                select_font: Box::new(|font, db| (opt.font_resolver.select_font)(font, db)),
-                select_fallback: Box::new(|c, used_fonts, db| {
-                    (opt.font_resolver.select_fallback)(c, used_fonts, db)
-                }),
-            },
             max_depth: opt.max_depth,
             ..Options::default()
         };
+        let resolve_data = &resolvers.image_href.resolve_data;
+        let nested_resolvers = Resolvers {
+            image_href: ImageHrefResolver {
+                resolve_data: Box::new(move |a, b, c, d| resolve_data(a, b, c, d)),
+                // External images should be ignored.
+                resolve_string: Box::new(|_, _, _| None),
+            },
+            #[cfg(feature = "text")]
+            font: resolvers.font,
+        };
 
-        Self::from_data(data, &nested_opt)
+        Self::from_data(data, &nested_opt, &nested_resolvers)
     }
 
     /// Parses `Tree` from an SVG string.
-    pub fn from_str(text: &str, opt: &Options) -> Result<Self, Error> {
+    pub fn from_str(text: &str, opt: &Options, resolvers: &Resolvers) -> Result<Self, Error> {
         let xml_opt = roxmltree::ParsingOptions {
             allow_dtd: true,
             ..Default::default()
@@ -171,40 +173,70 @@ impl crate::Tree {
             svgtree::Document::parse_tree(&xml, opt.style_sheet.as_deref(), opt.max_depth)?
         };
 
-        self::converter::convert_doc(&doc, opt)
+        self::converter::convert_doc(&doc, opt, resolvers)
     }
 
     /// Parses `Tree` from `roxmltree::Document`.
-    pub fn from_xmltree(doc: &roxmltree::Document, opt: &Options) -> Result<Self, Error> {
+    pub fn from_xmltree(
+        doc: &roxmltree::Document,
+        opt: &Options,
+        resolvers: &Resolvers,
+    ) -> Result<Self, Error> {
         let doc = svgtree::Document::parse_tree(doc, opt.style_sheet.as_deref(), opt.max_depth)?;
-        self::converter::convert_doc(&doc, opt)
+        self::converter::convert_doc(&doc, opt, resolvers)
     }
 }
+
+// TODO: The limit applies to each decompression separately. A nested SVGZ image in a `data:` URL
+// gets its own limit while its parent's decompressed data is still alive, so the total can grow
+// with the nesting depth. A budget shared by the whole document would bound it.
+#[cfg(feature = "svgz")]
+const SVGZ_DECOMPRESSION_LIMIT: u64 = 1024 * 1024 * 1024;
 
 /// Decompresses an SVGZ file.
 #[cfg(feature = "svgz")]
 pub fn decompress_svgz(data: &[u8]) -> Result<Vec<u8>, Error> {
+    decompress_svgz_with_limit(data, SVGZ_DECOMPRESSION_LIMIT)
+}
+
+#[cfg(feature = "svgz")]
+fn decompress_svgz_with_limit(data: &[u8], limit: u64) -> Result<Vec<u8>, Error> {
     use std::io::Read;
 
-    let mut decoder = flate2::read::GzDecoder::new(data);
+    let decoder = flate2::read::GzDecoder::new(data);
     let mut decoded = Vec::with_capacity(data.len() * 2);
     decoder
+        .take(limit + 1)
         .read_to_end(&mut decoded)
         .map_err(|_| Error::MalformedGZip)?;
+
+    if decoded.len() as u64 > limit {
+        return Err(Error::SvgzDecompressionLimitReached);
+    }
+
     Ok(decoded)
 }
 
-#[inline]
-pub(crate) fn f32_bound(min: f32, val: f32, max: f32) -> f32 {
-    debug_assert!(min.is_finite());
-    debug_assert!(max.is_finite());
+#[cfg(all(test, feature = "svgz"))]
+mod tests {
+    use super::{Error, decompress_svgz_with_limit};
+    use std::io::Write;
 
-    if val > max {
-        max
-    } else if val >= min {
-        val
-    } else {
-        // Catches `val < min` as well as a NaN `val`.
-        min
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn accepts_data_at_the_limit() {
+        let decoded = decompress_svgz_with_limit(&gzip(&[0; 1024]), 1024).unwrap();
+        assert_eq!(decoded.len(), 1024);
+    }
+
+    #[test]
+    fn rejects_data_over_the_limit() {
+        let result = decompress_svgz_with_limit(&gzip(&[0; 1025]), 1024);
+        assert!(matches!(result, Err(Error::SvgzDecompressionLimitReached)));
     }
 }

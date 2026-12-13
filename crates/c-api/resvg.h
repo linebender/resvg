@@ -14,9 +14,9 @@
 #include <stdint.h>
 
 #define RESVG_MAJOR_VERSION 0
-#define RESVG_MINOR_VERSION 50
+#define RESVG_MINOR_VERSION 51
 #define RESVG_PATCH_VERSION 0
-#define RESVG_VERSION "0.50.0"
+#define RESVG_VERSION "0.51.0"
 
 /**
  * @brief List of possible errors.
@@ -58,6 +58,10 @@ typedef enum {
      * Failed to parse an SVG data.
      */
     RESVG_ERROR_PARSING_FAILED,
+    /**
+     * We do not allow SVGZ data that decompresses to more than 1 GiB for security reasons.
+     */
+    RESVG_ERROR_SVGZ_DECOMPRESSION_LIMIT_REACHED,
 } resvg_error;
 
 /**

@@ -11,9 +11,9 @@
 #define RESVG_QT_H
 
 #define RESVG_QT_MAJOR_VERSION 0
-#define RESVG_QT_MINOR_VERSION 50
+#define RESVG_QT_MINOR_VERSION 51
 #define RESVG_QT_PATCH_VERSION 0
-#define RESVG_QT_VERSION "0.50.0"
+#define RESVG_QT_VERSION "0.51.0"
 
 #include <cmath>
 
@@ -83,6 +83,8 @@ static QString errorToString(const int err)
             return QLatin1String("SVG doesn't have a valid size.");
         case RESVG_ERROR_PARSING_FAILED :
             return QLatin1String("Failed to parse an SVG data.");
+        case RESVG_ERROR_SVGZ_DECOMPRESSION_LIMIT_REACHED :
+            return QLatin1String("Decompressed SVGZ data is too large.");
     }
 
     Q_UNREACHABLE();

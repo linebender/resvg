@@ -6,12 +6,11 @@ use com::sys::S_OK;
 use resvg::{tiny_skia, usvg};
 use std::mem;
 use std::ptr;
-use usvg::fontdb;
 use winapi::ctypes::c_void;
 use winapi::shared::minwindef::ULONG;
 use winapi::shared::windef::{HBITMAP, HDC};
 use winapi::um::objidlbase::{LPSTREAM, STATSTG};
-use winapi::um::wingdi::{CreateDIBSection, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS};
+use winapi::um::wingdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS};
 
 pub unsafe fn tree_from_istream(pstream: LPSTREAM) -> Result<usvg::Tree, Error> {
     let mut stat: STATSTG = Default::default();
@@ -29,10 +28,14 @@ pub unsafe fn tree_from_istream(pstream: LPSTREAM) -> Result<usvg::Tree, Error> 
     }
     svg_data.set_len(len as usize);
 
-    let mut opt = usvg::Options::default();
-    opt.fontdb_mut().load_system_fonts();
+    let font_resolver = usvg::FontdbResolver::system();
+    let resolvers = usvg::Resolvers {
+        font: &font_resolver,
+        ..usvg::Resolvers::default()
+    };
 
-    let tree = usvg::Tree::from_data(&svg_data, &opt).map_err(|e| Error::TreeError(e))?;
+    let tree = usvg::Tree::from_data(&svg_data, &usvg::Options::default(), &resolvers)
+        .map_err(|e| Error::TreeError(e))?;
     Ok(tree)
 }
 

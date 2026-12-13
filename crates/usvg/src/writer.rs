@@ -1463,8 +1463,21 @@ fn write_span(
 
     write_text_paint_order(span.paint_order, inherited_paint_order, xml);
 
+    let mut style = Vec::new();
     if !span.apply_kerning {
-        xml.write_attribute("style", "font-kerning:none");
+        style.push("font-kerning:none".to_string());
+    }
+    if !span.font_features.is_empty() {
+        let settings = span
+            .font_features
+            .iter()
+            .map(|f| format!("'{}' {}", String::from_utf8_lossy(&f.tag), f.value))
+            .collect::<Vec<_>>()
+            .join(", ");
+        style.push(format!("font-feature-settings:{settings}"));
+    }
+    if !style.is_empty() {
+        xml.write_attribute("style", &style.join(";"));
     }
 
     if span.dominant_baseline != DominantBaseline::Auto {

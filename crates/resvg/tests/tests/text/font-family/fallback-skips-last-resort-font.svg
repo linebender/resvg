@@ -1,0 +1,8 @@
+<svg id="svg1" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+    <title>Fallback skips a last resort font</title>
+
+    <text id="text1" x="50" y="115" font-family="Noto Sans" font-size="40">A😀</text>
+
+    <!-- image frame -->
+    <rect id="frame" x="1" y="1" width="198" height="198" fill="none" stroke="black"/>
+</svg>

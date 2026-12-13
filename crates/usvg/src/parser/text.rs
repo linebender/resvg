@@ -121,7 +121,7 @@ pub(crate) fn convert(
 
     let dummy = Rect::from_xywh(0.0, 0.0, 0.0, 0.0).unwrap();
 
-    let mut text = Text {
+    let text = Text {
         id,
         rendering_mode,
         dx: pos_list.iter().map(|v| v.dx.unwrap_or(0.0)).collect(),
@@ -136,10 +136,14 @@ pub(crate) fn convert(
         stroke_bounding_box: dummy,
         abs_stroke_bounding_box: dummy,
         flattened: Box::new(Group::empty()),
+        #[cfg(feature = "text")]
         layouted: vec![],
     };
 
-    if text::convert(&mut text, &state.opt.font_resolver, cache).is_none() {
+    #[cfg(feature = "text")]
+    let mut text = text;
+    #[cfg(feature = "text")]
+    if text::convert(&mut text, state.resolvers.font, cache).is_none() {
         return;
     }
 
@@ -288,6 +292,7 @@ fn collect_text_chunks_impl(
             font_size,
             small_caps: parent.find_attribute::<&str>(AId::FontVariant) == Some("small-caps"),
             apply_kerning,
+            font_features: resolve_font_features(parent),
             font_optical_sizing,
             decoration: resolve_decoration(parent, state, cache),
             visible: visibility == Visibility::Visible,
@@ -510,6 +515,26 @@ fn convert_font(node: SvgNode, state: &converter::State) -> Font {
         weight: weight.round() as u16,
         variations,
     }
+}
+
+fn resolve_font_features(node: SvgNode) -> Vec<FontFeature> {
+    let numeric = node
+        .find_attribute(AId::FontVariantNumeric)
+        .and_then(|v| svgtypes::parse_font_variant_numeric(v).ok());
+    let settings = node
+        .find_attribute(AId::FontFeatureSettings)
+        .and_then(|v| svgtypes::parse_font_feature_settings(v).ok());
+
+    let features: std::collections::BTreeMap<_, _> = numeric
+        .into_iter()
+        .chain(settings)
+        .flatten()
+        .map(|f| (f.tag, f.value))
+        .collect();
+    features
+        .into_iter()
+        .map(|(tag, value)| FontFeature { tag, value })
+        .collect()
 }
 
 /// Parses the `font-variation-settings` CSS property.

@@ -303,7 +303,7 @@ fn convert_stops(grad: SvgNode) -> Vec<Stop> {
                 _ => prev_offset.number,
             };
             prev_offset = Length::new_number(offset);
-            let offset = crate::f32_bound(0.0, offset as f32, 1.0);
+            let offset = f32::clamp(offset as f32, 0.0, 1.0);
 
             let (color, opacity) = stop
                 .attribute(AId::StopColor)
@@ -687,7 +687,7 @@ fn node_to_user_coordinates(
             // By the SVG spec, `tspan` doesn't have a bbox and uses the parent `text` bbox.
             // Therefore we have to use text's bbox when converting tspan and flatted text
             // paint servers.
-            let bbox = Some(text.bounding_box);
+            let bbox = cfg!(feature = "text").then_some(text.bounding_box);
 
             // We need to update three things:
             // 1. The fills/strokes of the original elements in the usvg tree.
