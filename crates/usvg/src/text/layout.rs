@@ -1026,6 +1026,7 @@ fn process_chunk(
         resolver,
         fonts,
         synthesis: parlance::Synthesis::default(),
+        chosen: Vec::new(),
     };
     shaper.shape_text(
         text,
@@ -1042,8 +1043,10 @@ fn process_chunk(
         .iter()
         .map(|run| {
             let first = &shaped.characters()[run.characters_range.start as usize];
-            let style = &selection.styles[usize::from(first.style_index)];
-            selection.resolved_font(style, shaped.fonts()[run.font_index].font.data.id())
+            selection.chosen_font(
+                usize::from(first.style_index),
+                shaped.fonts()[run.font_index].font.data.id(),
+            )
         })
         .collect();
 
@@ -1149,6 +1152,7 @@ struct FontSelection<'a> {
     resolver: &'a dyn FontResolver,
     fonts: &'a mut FontCache,
     synthesis: parlance::Synthesis,
+    chosen: Vec<(usize, Arc<ResolvedFont>)>,
 }
 
 impl FontSelection<'_> {
@@ -1216,8 +1220,10 @@ impl FontSelection<'_> {
         let fallback = self
             .resolver
             .select_fallback(c, font, &[primary])
-            .filter(|key| *key != primary)
-            .and_then(|key| resolve_font(key, &font.variations, self.resolver, self.fonts))
+            .filter(|fallback| *fallback != primary)
+            .and_then(|fallback| {
+                resolve_font(fallback, &font.variations, self.resolver, self.fonts)
+            })
             .map(Arc::new);
         self.fonts
             .fallbacks
@@ -1227,28 +1233,17 @@ impl FontSelection<'_> {
         fallback
     }
 
-    fn resolved_font<'s>(
-        &'s self,
-        style: &'s FontStyle<'_>,
-        blob_id: u64,
-    ) -> Option<&'s ResolvedFont> {
-        let fallbacks = self
-            .fonts
-            .fallbacks
-            .get(style.font)
-            .into_iter()
-            .flat_map(|fallbacks| fallbacks.values().flatten());
-        style
-            .resolved
+    fn chosen_font(&self, style_idx: usize, blob_id: u64) -> Option<&ResolvedFont> {
+        self.chosen
             .iter()
-            .chain(fallbacks)
-            .chain(style.resolved.is_none().then_some(&self.default_font))
-            .find(|font| {
-                self.fonts
-                    .get_ref(font.key)
-                    .is_some_and(|loaded| loaded.blob_id() == blob_id)
+            .find(|(idx, font)| {
+                *idx == style_idx
+                    && self
+                        .fonts
+                        .get_ref(font.key)
+                        .is_some_and(|loaded| loaded.blob_id() == blob_id)
             })
-            .map(|font| &**font)
+            .map(|(_, font)| &**font)
     }
 }
 
@@ -1259,7 +1254,15 @@ impl parley_engine::FontSelector for &mut FontSelection<'_> {
         _: &parley_engine::ShapeOptions<'_>,
         cluster: &mut parley_engine::shape::CharCluster,
     ) -> Option<parley_engine::FontInstanceRef<'_>> {
-        let font = self.choose(usize::from(cluster.style_index()), cluster);
+        let style_idx = usize::from(cluster.style_index());
+        let font = self.choose(style_idx, cluster);
+        if !self
+            .chosen
+            .iter()
+            .any(|(idx, chosen)| *idx == style_idx && Arc::ptr_eq(chosen, &font))
+        {
+            self.chosen.push((style_idx, font.clone()));
+        }
         let loaded = self.fonts.get_ref(font.key)?;
         Some(loaded.shaping_font(&self.synthesis))
     }
