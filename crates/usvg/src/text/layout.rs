@@ -949,51 +949,53 @@ fn process_chunk(
     };
 
     let mut styles: Vec<FontStyle> = Vec::new();
-    let mut style_of_font: HashMap<&Font, u16> = HashMap::new();
     let mut span_char_starts = Vec::with_capacity(chunk.spans.len());
     let mut style_indices = Vec::new();
     for span in &chunk.spans {
-        let style_index = match style_of_font.get(&span.font) {
-            Some(&index) => index,
+        let style_index = match styles.iter().position(|style| style.font == &span.font) {
+            Some(index) => index,
             None => {
-                let Ok(index) = u16::try_from(styles.len()) else {
-                    log::warn!(
-                        "Text chunks with more than 65536 different fonts are not supported."
-                    );
-                    return Vec::new();
-                };
                 styles.push(FontStyle {
                     font: &span.font,
                     resolved: fonts.resolved.get(&span.font).cloned(),
                     fallbacks: fonts.take_fallbacks(&span.font),
                 });
-                style_of_font.insert(&span.font, index);
-                index
+                styles.len() - 1
             }
         };
+        let Ok(style_index) = u16::try_from(style_index) else {
+            log::warn!("Text chunks with more than 65536 different fonts are not supported.");
+            return Vec::new();
+        };
 
-        span_char_starts.push(style_indices.len());
+        span_char_starts.push(style_indices.len() as u32);
         let char_count = text[span.start..span.end].chars().count();
         style_indices.extend(std::iter::repeat_n(style_index, char_count));
     }
 
     let span_options: Vec<_> = chunk.spans.iter().map(SpanShapeOptions::new).collect();
     let mut items: Vec<Item<'_>> = Vec::new();
+    let mut item_options = None;
     for (span_idx, options) in span_options.iter().enumerate() {
-        let next_start = span_char_starts.get(span_idx + 1).copied();
-        if next_start.is_some() && span_options[span_idx + 1] == *options {
+        let char_start = span_char_starts[span_idx];
+        let char_end = span_char_starts
+            .get(span_idx + 1)
+            .copied()
+            .unwrap_or(style_indices.len() as u32);
+        if char_start == char_end {
             continue;
         }
-        let Ok(char_end) = u32::try_from(next_start.unwrap_or(style_indices.len())) else {
-            return Vec::new();
-        };
-        if char_end == items.last().map_or(0, |item| item.char_end) {
-            continue;
+
+        match items.last_mut() {
+            Some(item) if item_options == Some(options) => item.char_end = char_end,
+            _ => {
+                items.push(Item {
+                    char_end,
+                    options: options.shape_options(),
+                });
+                item_options = Some(options);
+            }
         }
-        items.push(Item {
-            char_end,
-            options: options.shape_options(),
-        });
     }
 
     let ShapingContext {
@@ -1089,12 +1091,11 @@ fn process_chunk(
         }
 
         let char_range = atom.char_range();
-        let char_idx = char_range.start as usize;
-        let span_idx = span_char_starts.partition_point(|&start| start <= char_idx) - 1;
+        let span_idx = span_char_starts.partition_point(|&start| start <= char_range.start) - 1;
         clusters.push(form_glyph_cluster(
             glyphs,
             font,
-            char_idx,
+            char_range.start as usize,
             span_idx,
             &text[slice.text_byte_range(char_range)],
             chunk.spans[span_idx].font_size.get(),
