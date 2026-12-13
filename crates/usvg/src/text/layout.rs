@@ -940,46 +940,32 @@ fn process_chunk(
         return Vec::new();
     }
 
-    let Some(default_font) = chunk
+    let styles: Vec<_> = chunk
         .spans
         .iter()
-        .find_map(|span| fonts.resolved.get(&span.font).cloned())
-    else {
+        .map(|span| FontStyle {
+            font: &span.font,
+            resolved: fonts.resolved.get(&span.font).cloned(),
+            chosen: Vec::new(),
+        })
+        .collect();
+    let Some(default_font) = styles.iter().find_map(|style| style.resolved.clone()) else {
         return Vec::new();
     };
 
-    let mut styles: Vec<FontStyle> = Vec::new();
-    let mut span_char_starts = Vec::with_capacity(chunk.spans.len());
-    let mut style_indices = Vec::new();
-    for span in &chunk.spans {
-        let style_index = match styles.iter().position(|style| style.font == &span.font) {
-            Some(index) => index,
-            None => {
-                styles.push(FontStyle {
-                    font: &span.font,
-                    resolved: fonts.resolved.get(&span.font).cloned(),
-                });
-                styles.len() - 1
-            }
-        };
-        let Ok(style_index) = u16::try_from(style_index) else {
-            log::warn!("Text chunks with more than 65536 different fonts are not supported.");
-            return Vec::new();
-        };
-
-        span_char_starts.push(style_indices.len() as u32);
-        let char_count = text[span.start..span.end].chars().count();
-        style_indices.extend(std::iter::repeat_n(style_index, char_count));
-    }
-
     let span_options: Vec<_> = chunk.spans.iter().map(SpanShapeOptions::new).collect();
+    let mut style_indices = Vec::with_capacity(text.len());
     let mut items: Vec<Item<'_>> = Vec::new();
     let mut item_options = None;
-    for (span_idx, options) in span_options.iter().enumerate() {
-        let char_end = span_char_starts
-            .get(span_idx + 1)
-            .copied()
-            .unwrap_or(style_indices.len() as u32);
+    for (span_idx, (span, options)) in chunk.spans.iter().zip(&span_options).enumerate() {
+        let Ok(style_index) = u16::try_from(span_idx) else {
+            log::warn!("Text chunks with more than 65536 spans are not supported.");
+            return Vec::new();
+        };
+        let char_count = text[span.start..span.end].chars().count();
+        style_indices.extend(std::iter::repeat_n(style_index, char_count));
+
+        let char_end = style_indices.len() as u32;
         match items.last_mut() {
             Some(item) if item_options == Some(options) => item.char_end = char_end,
             _ => {
@@ -1026,7 +1012,6 @@ fn process_chunk(
         resolver,
         fonts,
         synthesis: parlance::Synthesis::default(),
-        chosen: Vec::new(),
     };
     shaper.shape_text(
         text,
@@ -1095,7 +1080,7 @@ fn process_chunk(
         }
 
         let char_range = atom.char_range();
-        let span_idx = span_char_starts.partition_point(|&start| start <= char_range.start) - 1;
+        let span_idx = usize::from(shaped.characters()[char_range.start as usize].style_index);
         clusters.push(form_glyph_cluster(
             glyphs,
             font,
@@ -1143,6 +1128,7 @@ fn reorder_visually<T>(items: &mut [T], level: impl Fn(&T) -> u8) {
 struct FontStyle<'a> {
     font: &'a Font,
     resolved: Option<Arc<ResolvedFont>>,
+    chosen: Vec<Arc<ResolvedFont>>,
 }
 
 struct FontSelection<'a> {
@@ -1152,7 +1138,6 @@ struct FontSelection<'a> {
     resolver: &'a dyn FontResolver,
     fonts: &'a mut FontCache,
     synthesis: parlance::Synthesis,
-    chosen: Vec<(usize, Arc<ResolvedFont>)>,
 }
 
 impl FontSelection<'_> {
@@ -1234,16 +1219,15 @@ impl FontSelection<'_> {
     }
 
     fn chosen_font(&self, style_idx: usize, blob_id: u64) -> Option<&ResolvedFont> {
-        self.chosen
+        self.styles[style_idx]
+            .chosen
             .iter()
-            .find(|(idx, font)| {
-                *idx == style_idx
-                    && self
-                        .fonts
-                        .get_ref(font.key)
-                        .is_some_and(|loaded| loaded.blob_id() == blob_id)
+            .find(|font| {
+                self.fonts
+                    .get_ref(font.key)
+                    .is_some_and(|loaded| loaded.blob_id() == blob_id)
             })
-            .map(|(_, font)| &**font)
+            .map(|font| &**font)
     }
 }
 
@@ -1256,12 +1240,9 @@ impl parley_engine::FontSelector for &mut FontSelection<'_> {
     ) -> Option<parley_engine::FontInstanceRef<'_>> {
         let style_idx = usize::from(cluster.style_index());
         let font = self.choose(style_idx, cluster);
-        if !self
-            .chosen
-            .iter()
-            .any(|(idx, chosen)| *idx == style_idx && Arc::ptr_eq(chosen, &font))
-        {
-            self.chosen.push((style_idx, font.clone()));
+        let chosen = &mut self.styles[style_idx].chosen;
+        if !chosen.iter().any(|chosen| Arc::ptr_eq(chosen, &font)) {
+            chosen.push(font.clone());
         }
         let loaded = self.fonts.get_ref(font.key)?;
         Some(loaded.shaping_font(&self.synthesis))
