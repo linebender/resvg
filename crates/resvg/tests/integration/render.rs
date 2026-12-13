@@ -163,8 +163,8 @@ use crate::render;
 #[test] fn filters_feDropShadow_with_percent_offset() { assert_eq!(render("tests/filters/feDropShadow/with-percent-offset"), 0); }
 #[test] fn filters_feFlood_complex_transform() { assert_eq!(render("tests/filters/feFlood/complex-transform"), 0); }
 #[test] fn filters_feFlood_default_values() { assert_eq!(render("tests/filters/feFlood/default-values"), 0); }
-#[test] fn filters_feFlood_partial_subregion_with_primitiveUnits_eq_objectBoundingBox() { assert_eq!(render("tests/filters/feFlood/partial-subregion-with-primitiveUnits=objectBoundingBox"), 0); }
 #[test] fn filters_feFlood_partial_subregion() { assert_eq!(render("tests/filters/feFlood/partial-subregion"), 0); }
+#[test] fn filters_feFlood_partial_subregion_with_primitiveUnits_eq_objectBoundingBox() { assert_eq!(render("tests/filters/feFlood/partial-subregion-with-primitiveUnits=objectBoundingBox"), 0); }
 #[test] fn filters_feFlood_seagreen() { assert_eq!(render("tests/filters/feFlood/seagreen"), 0); }
 #[test] fn filters_feFlood_subregion_inheritance() { assert_eq!(render("tests/filters/feFlood/subregion-inheritance"), 0); }
 #[test] fn filters_feFlood_subregion_with_primitiveUnits_eq_objectBoundingBox() { assert_eq!(render("tests/filters/feFlood/subregion-with-primitiveUnits=objectBoundingBox"), 0); }
@@ -514,8 +514,8 @@ use crate::render;
 #[test] fn masking_mask_maskUnits_eq_userSpaceOnUse_with_rect() { assert_eq!(render("tests/masking/mask/maskUnits=userSpaceOnUse-with-rect"), 0); }
 #[test] fn masking_mask_maskUnits_eq_userSpaceOnUse_with_width_only() { assert_eq!(render("tests/masking/mask/maskUnits=userSpaceOnUse-with-width-only"), 0); }
 #[test] fn masking_mask_maskUnits_eq_userSpaceOnUse_without_rect() { assert_eq!(render("tests/masking/mask/maskUnits=userSpaceOnUse-without-rect"), 0); }
-#[test] fn masking_mask_nested_mask_with_reference_to_parent() { assert_eq!(render("tests/masking/mask/nested-mask-with-reference-to-parent"), 0); }
 #[test] fn masking_mask_nested_objectBoundingBox() { assert_eq!(render("tests/masking/mask/nested-objectBoundingBox"), 0); }
+#[test] fn masking_mask_nested_mask_with_reference_to_parent() { assert_eq!(render("tests/masking/mask/nested-mask-with-reference-to-parent"), 0); }
 #[test] fn masking_mask_no_children() { assert_eq!(render("tests/masking/mask/no-children"), 0); }
 #[test] fn masking_mask_none() { assert_eq!(render("tests/masking/mask/none"), 0); }
 #[test] fn masking_mask_on_a_horizontal_line() { assert_eq!(render("tests/masking/mask/on-a-horizontal-line"), 0); }
@@ -829,8 +829,8 @@ use crate::render;
 #[test] fn painting_marker_marker_on_rounded_rect() { assert_eq!(render("tests/painting/marker/marker-on-rounded-rect"), 0); }
 #[test] fn painting_marker_marker_on_text() { assert_eq!(render("tests/painting/marker/marker-on-text"), 0); }
 #[test] fn painting_marker_marker_with_a_negative_size() { assert_eq!(render("tests/painting/marker/marker-with-a-negative-size"), 0); }
-#[test] fn painting_marker_nested_marker_with_reference_to_parent() { assert_eq!(render("tests/painting/marker/nested-marker-with-reference-to-parent"), 0); }
 #[test] fn painting_marker_nested() { assert_eq!(render("tests/painting/marker/nested"), 0); }
+#[test] fn painting_marker_nested_marker_with_reference_to_parent() { assert_eq!(render("tests/painting/marker/nested-marker-with-reference-to-parent"), 0); }
 #[test] fn painting_marker_no_stroke_on_target() { assert_eq!(render("tests/painting/marker/no-stroke-on-target"), 0); }
 #[test] fn painting_marker_on_ArcTo() { assert_eq!(render("tests/painting/marker/on-ArcTo"), 0); }
 #[test] fn painting_marker_only_marker_end() { assert_eq!(render("tests/painting/marker/only-marker-end"), 0); }
@@ -1522,7 +1522,9 @@ use crate::render;
 #[test] fn text_font_family_double_quoted() { assert_eq!(render("tests/text/font-family/double-quoted"), 0); }
 #[test] fn text_font_family_fallback_1() { assert_eq!(render("tests/text/font-family/fallback-1"), 0); }
 #[test] fn text_font_family_fallback_2() { assert_eq!(render("tests/text/font-family/fallback-2"), 0); }
+#[test] fn text_font_family_fallback_does_not_depend_on_earlier_text() { assert_eq!(render("tests/text/font-family/fallback-does-not-depend-on-earlier-text"), 0); }
 #[test] fn text_font_family_fallback_for_a_combining_sequence() { assert_eq!(render("tests/text/font-family/fallback-for-a-combining-sequence"), 0); }
+#[test] fn text_font_family_fallback_for_the_second_missing_character() { assert_eq!(render("tests/text/font-family/fallback-for-the-second-missing-character"), 0); }
 #[test] fn text_font_family_fallback_ignores_a_zero_width_joiner() { assert_eq!(render("tests/text/font-family/fallback-ignores-a-zero-width-joiner"), 0); }
 #[test] fn text_font_family_fallback_keeps_supported_characters() { assert_eq!(render("tests/text/font-family/fallback-keeps-supported-characters"), 0); }
 #[test] fn text_font_family_fallback_skips_last_resort_font() { assert_eq!(render("tests/text/font-family/fallback-skips-last-resort-font"), 0); }
@@ -1852,8 +1854,8 @@ use crate::render;
 #[test] fn text_writing_mode_tb_with_dx_on_second_tspan() { assert_eq!(render("tests/text/writing-mode/tb-with-dx-on-second-tspan"), 0); }
 #[test] fn text_writing_mode_tb_with_dx_on_tspan() { assert_eq!(render("tests/text/writing-mode/tb-with-dx-on-tspan"), 0); }
 #[test] fn text_writing_mode_tb_with_dy_on_second_tspan() { assert_eq!(render("tests/text/writing-mode/tb-with-dy-on-second-tspan"), 0); }
-#[test] fn text_writing_mode_tb_with_negative_dy_and_text_anchor() { assert_eq!(render("tests/text/writing-mode/tb-with-negative-dy-and-text-anchor"), 0); }
 #[test] fn text_writing_mode_tb_with_rotate_and_underline() { assert_eq!(render("tests/text/writing-mode/tb-with-rotate-and-underline"), 0); }
+#[test] fn text_writing_mode_tb_with_negative_dy_and_text_anchor() { assert_eq!(render("tests/text/writing-mode/tb-with-negative-dy-and-text-anchor"), 0); }
 #[test] fn text_writing_mode_tb_with_rotate() { assert_eq!(render("tests/text/writing-mode/tb-with-rotate"), 0); }
 #[test] fn text_writing_mode_tb() { assert_eq!(render("tests/text/writing-mode/tb"), 0); }
 #[test] fn text_writing_mode_vertical_lr() { assert_eq!(render("tests/text/writing-mode/vertical-lr"), 0); }

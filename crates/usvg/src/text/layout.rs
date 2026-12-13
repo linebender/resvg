@@ -10,7 +10,7 @@ use strict_num::NonZeroPositiveF32;
 use tiny_skia_path::{NonZeroRect, Transform};
 use unicode_script::UnicodeScript;
 
-use super::cache::{Fallbacks, FontCache, with_optical_sizing};
+use super::cache::{FontCache, with_optical_sizing};
 use crate::tree::{BBox, IsValidLength};
 use crate::{
     AlignmentBaseline, ApproxZeroUlps, BaselineShift, DominantBaseline, Fill, FillRule, Font,
@@ -958,7 +958,6 @@ fn process_chunk(
                 styles.push(FontStyle {
                     font: &span.font,
                     resolved: fonts.resolved.get(&span.font).cloned(),
-                    fallbacks: fonts.take_fallbacks(&span.font),
                 });
                 styles.len() - 1
             }
@@ -977,15 +976,10 @@ fn process_chunk(
     let mut items: Vec<Item<'_>> = Vec::new();
     let mut item_options = None;
     for (span_idx, options) in span_options.iter().enumerate() {
-        let char_start = span_char_starts[span_idx];
         let char_end = span_char_starts
             .get(span_idx + 1)
             .copied()
             .unwrap_or(style_indices.len() as u32);
-        if char_start == char_end {
-            continue;
-        }
-
         match items.last_mut() {
             Some(item) if item_options == Some(options) => item.char_end = char_end,
             _ => {
@@ -1044,6 +1038,15 @@ fn process_chunk(
     );
 
     let runs = shaped.runs();
+    let run_fonts: Vec<_> = runs
+        .iter()
+        .map(|run| {
+            let first = &shaped.characters()[run.characters_range.start as usize];
+            let style = &selection.styles[usize::from(first.style_index)];
+            selection.resolved_font(style, shaped.fonts()[run.font_index].font.data.id())
+        })
+        .collect();
+
     let mut atoms = Vec::new();
     for (run_idx, run) in runs.iter().enumerate() {
         let level = run.bidi_level.to_u8();
@@ -1069,9 +1072,7 @@ fn process_chunk(
     for (run_idx, atom, _) in atoms {
         let run = &runs[run_idx];
         let slice = shaped.run_slice(run_idx as u32);
-        let style = &selection.styles[usize::from(atom.characters()[0].style_index)];
-        let run_font = shaped.fonts()[run.font_index].font.data.id();
-        let Some(font) = selection.resolved_font(style, run_font) else {
+        let Some(font) = run_fonts[run_idx] else {
             continue;
         };
 
@@ -1100,12 +1101,6 @@ fn process_chunk(
             &text[slice.text_byte_range(char_range)],
             chunk.spans[span_idx].font_size.get(),
         ));
-    }
-
-    for style in selection.styles {
-        selection
-            .fonts
-            .put_fallbacks(style.font.clone(), style.fallbacks);
     }
 
     clusters
@@ -1145,7 +1140,6 @@ fn reorder_visually<T>(items: &mut [T], level: impl Fn(&T) -> u8) {
 struct FontStyle<'a> {
     font: &'a Font,
     resolved: Option<Arc<ResolvedFont>>,
-    fallbacks: Fallbacks,
 }
 
 struct FontSelection<'a> {
@@ -1179,6 +1173,7 @@ impl FontSelection<'_> {
         style_idx: usize,
         cluster: &mut parley_engine::shape::CharCluster,
     ) -> Arc<ResolvedFont> {
+        let font = self.styles[style_idx].font;
         let Some(primary) = self.styles[style_idx].resolved.clone() else {
             // Text whose font failed to resolve is not rendered and only contributes advances.
             return self.default_font.clone();
@@ -1186,55 +1181,50 @@ impl FontSelection<'_> {
 
         let mut best = primary.clone();
         let mut best_coverage = self.coverage(&primary, cluster);
-        for i in 0..self.styles[style_idx].fallbacks.fonts.len() {
-            if best_coverage.is_complete() {
-                return best;
-            }
-
-            let font = self.styles[style_idx].fallbacks.fonts[i].clone();
-            let coverage = self.coverage(&font, cluster);
-            if coverage > best_coverage {
-                best = font;
-                best_coverage = coverage;
-            }
-        }
         if best_coverage.is_complete() {
             return best;
         }
 
-        let Some(missing) = cluster
+        let missing: Vec<char> = cluster
             .chars()
             .iter()
-            .find(|c| c.contributes_to_shaping && !self.covers(&best, c.ch))
+            .filter(|c| c.contributes_to_shaping && !self.covers(&primary, c.ch))
             .map(|c| c.ch)
-        else {
-            return best;
-        };
-
-        let style = &mut self.styles[style_idx];
-        if !style.fallbacks.requested.insert(missing) {
-            return best;
-        }
-
-        let used: Vec<FontKey> = std::iter::once(primary.key)
-            .chain(style.fallbacks.fonts.iter().map(|font| font.key))
             .collect();
-        let Some(fallback) = self
-            .resolver
-            .select_fallback(missing, style.font, &used)
-            .filter(|key| !used.contains(key))
-            .and_then(|key| resolve_font(key, &style.font.variations, self.resolver, self.fonts))
-        else {
-            return best;
-        };
-
-        let fallback = Arc::new(fallback);
-        style.fallbacks.fonts.push(fallback.clone());
-        if self.coverage(&fallback, cluster) > best_coverage {
-            best = fallback;
+        for c in missing {
+            let Some(fallback) = self.fallback(font, primary.key, c) else {
+                continue;
+            };
+            let coverage = self.coverage(&fallback, cluster);
+            if coverage > best_coverage {
+                best = fallback;
+                best_coverage = coverage;
+                if best_coverage.is_complete() {
+                    break;
+                }
+            }
         }
 
         best
+    }
+
+    fn fallback(&mut self, font: &Font, primary: FontKey, c: char) -> Option<Arc<ResolvedFont>> {
+        if let Some(fallback) = self.fonts.fallbacks.get(font).and_then(|f| f.get(&c)) {
+            return fallback.clone();
+        }
+
+        let fallback = self
+            .resolver
+            .select_fallback(c, font, &[primary])
+            .filter(|key| *key != primary)
+            .and_then(|key| resolve_font(key, &font.variations, self.resolver, self.fonts))
+            .map(Arc::new);
+        self.fonts
+            .fallbacks
+            .entry(font.clone())
+            .or_default()
+            .insert(c, fallback.clone());
+        fallback
     }
 
     fn resolved_font<'s>(
@@ -1242,10 +1232,16 @@ impl FontSelection<'_> {
         style: &'s FontStyle<'_>,
         blob_id: u64,
     ) -> Option<&'s ResolvedFont> {
+        let fallbacks = self
+            .fonts
+            .fallbacks
+            .get(style.font)
+            .into_iter()
+            .flat_map(|fallbacks| fallbacks.values().flatten());
         style
             .resolved
             .iter()
-            .chain(&style.fallbacks.fonts)
+            .chain(fallbacks)
             .chain(style.resolved.is_none().then_some(&self.default_font))
             .find(|font| {
                 self.fonts
@@ -1443,16 +1439,11 @@ fn form_glyph_cluster(
 
     let mut positioned_glyphs = vec![];
 
-    for glyph in glyphs {
-        if glyph.id == 0 {
-            let c = text.chars().next().unwrap_or_default();
-            log::warn!(
-                "No fonts with a {}/U+{:X} character were found.",
-                c,
-                c as u32
-            );
-        }
+    if glyphs.iter().any(|glyph| glyph.id == 0) {
+        log::warn!("No fonts with glyphs for '{}' were found.", text);
+    }
 
+    for glyph in glyphs {
         positioned_glyphs.push(PositionedGlyph {
             glyph_ts: Transform::from_translate(x + glyph.x, glyph.y),
             // Will be set later.

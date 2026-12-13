@@ -77,19 +77,15 @@ pub trait FontResolver {
     /// If this returns `None`, text using `font` is not rendered.
     fn select_font(&self, font: &Font) -> Option<FontKey>;
 
-    /// Selects a face to fall back to for a character cluster of `font` that
-    /// none of the faces in `used` fully supports.
+    /// Selects a face to fall back to for `c`, which none of the faces in
+    /// `used` supports.
     ///
-    /// `c` is the first character of the cluster that is missing from the face
-    /// in `used` that supports most of the cluster. `used` lists the faces
-    /// already tried for `font`, starting with the face [`select_font`]
-    /// returned for it. The returned face should support `c` and match the
-    /// style of that first face as closely as possible. Returning `None` or a
-    /// face from `used` renders the cluster with the face from `used` that
-    /// supports most of it.
+    /// `used` contains the face [`select_font`] returned for `font`. The
+    /// returned face should support `c` and match the style of that face as
+    /// closely as possible. Returning `None` or a face from `used` leaves `c`
+    /// without a fallback.
     ///
-    /// The returned face is also tried for later clusters of `font`. This is
-    /// called at most once per `font` and `c` for each parsed tree.
+    /// This is called at most once per `font` and `c` for each parsed tree.
     ///
     /// [`select_font`]: Self::select_font
     fn select_fallback(&self, c: char, font: &Font, used: &[FontKey]) -> Option<FontKey>;

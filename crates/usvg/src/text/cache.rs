@@ -25,16 +25,10 @@ use crate::{
 #[derive(Default)]
 pub(crate) struct FontCache {
     pub(crate) resolved: HashMap<Font, Arc<ResolvedFont>>,
-    fallbacks: HashMap<Font, Fallbacks>,
+    pub(crate) fallbacks: HashMap<Font, HashMap<char, Option<Arc<ResolvedFont>>>>,
     // `None` marks faces that failed to load, so they are not requested again.
     loaded: HashMap<FontKey, Option<LoadedFont>>,
     used: HashSet<FontKey>,
-}
-
-#[derive(Default)]
-pub(crate) struct Fallbacks {
-    pub(crate) fonts: Vec<Arc<ResolvedFont>>,
-    pub(crate) requested: HashSet<char>,
 }
 
 pub(crate) struct LoadedFont {
@@ -82,14 +76,6 @@ impl FontCache {
 
     pub(crate) fn get_ref(&self, key: FontKey) -> Option<&LoadedFont> {
         self.loaded.get(&key)?.as_ref()
-    }
-
-    pub(crate) fn take_fallbacks(&mut self, font: &Font) -> Fallbacks {
-        self.fallbacks.remove(font).unwrap_or_default()
-    }
-
-    pub(crate) fn put_fallbacks(&mut self, font: Font, fallbacks: Fallbacks) {
-        self.fallbacks.insert(font, fallbacks);
     }
 
     pub(crate) fn mark_used(&mut self, key: FontKey) {
