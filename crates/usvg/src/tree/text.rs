@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use strict_num::NonZeroPositiveF32;
-pub use svgtypes::FontFamily;
+pub use svgtypes::{FontFamily, FontFeature};
 
 #[cfg(feature = "text")]
 use crate::layout::Span;
@@ -63,23 +63,6 @@ impl From<FontStretch> for fontdb::Stretch {
             FontStretch::ExtraExpanded => fontdb::Stretch::ExtraExpanded,
             FontStretch::UltraExpanded => fontdb::Stretch::UltraExpanded,
         }
-    }
-}
-
-/// An OpenType feature setting.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct FontFeature {
-    /// The feature tag.
-    pub tag: [u8; 4],
-    /// The feature value: 0 disables the feature, 1 enables it,
-    /// and larger values select an alternate.
-    pub value: u32,
-}
-
-impl FontFeature {
-    /// Creates a new font feature setting.
-    pub fn new(tag: [u8; 4], value: u32) -> Self {
-        Self { tag, value }
     }
 }
 

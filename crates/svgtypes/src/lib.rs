@@ -23,6 +23,8 @@
 - [`<IRI>`](https://www.w3.org/TR/SVG11/types.html#DataTypeIRI)
 - [`<FuncIRI>`](https://www.w3.org/TR/SVG11/types.html#DataTypeFuncIRI)
 - [`paint-order`](https://www.w3.org/TR/SVG2/painting.html#PaintOrder)
+- [`font-feature-settings`](https://www.w3.org/TR/css-fonts-4/#font-feature-settings-prop)
+- [`font-variant-numeric`](https://www.w3.org/TR/css-fonts-4/#font-variant-numeric-prop)
 
 ## Features
 
