@@ -86,7 +86,11 @@ impl ImageHrefResolver<'_> {
     /// [Options::resources_dir](crate::Options::resources_dir).
     pub fn default_string_resolver() -> ImageHrefStringResolverFn<'static> {
         Box::new(move |href: &str, opts: &Options, resolvers: &Resolvers| {
-            let path = opts.get_abs_path(std::path::Path::new(href));
+            let Ok(decoded) = svgtypes::percent_decode(href) else {
+                log::warn!("'{}' does not percent-decode to valid UTF-8.", href);
+                return None;
+            };
+            let path = opts.get_abs_path(std::path::Path::new(&*decoded));
 
             if path.exists() {
                 let data = match std::fs::read(&path) {
