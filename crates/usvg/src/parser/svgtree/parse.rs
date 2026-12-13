@@ -262,7 +262,12 @@ pub(crate) fn parse_svg_element<'input>(
         // For some reason those properties are allowed only inside a `style` attribute and CSS.
         if matches!(
             aid,
-            AId::MixBlendMode | AId::Isolation | AId::FontKerning | AId::MaskMode
+            AId::MixBlendMode
+                | AId::Isolation
+                | AId::FontKerning
+                | AId::FontFeatureSettings
+                | AId::FontVariantNumeric
+                | AId::MaskMode
         ) {
             continue;
         } else if aid == AId::ImageRendering
@@ -428,6 +433,7 @@ fn write_declaration<'a, 'input>(
                 (AId::LineHeight, "normal"),
                 (AId::FontSizeAdjust, "none"),
                 (AId::FontKerning, "auto"),
+                (AId::FontFeatureSettings, "normal"),
                 (AId::FontVariantCaps, "normal"),
                 (AId::FontVariantLigatures, "normal"),
                 (AId::FontVariantNumeric, "normal"),

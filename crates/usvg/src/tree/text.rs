@@ -67,11 +67,9 @@ impl From<FontStretch> for fontdb::Stretch {
 }
 
 /// An OpenType feature setting.
-///
-/// Set by `font-feature-settings` and `font-variant-numeric`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct FontFeature {
-    /// The 4-byte feature tag (e.g., b"tnum" for tabular figures).
+    /// The feature tag.
     pub tag: [u8; 4],
     /// The feature value: 0 disables the feature, 1 enables it,
     /// and larger values select an alternate.
@@ -430,10 +428,7 @@ impl TextSpan {
         self.apply_kerning
     }
 
-    /// OpenType features, in the order they are applied.
-    ///
-    /// Set by `font-variant-numeric`, then `font-feature-settings`,
-    /// so a later setting of the same tag overrides an earlier one.
+    /// OpenType feature settings, one per tag.
     pub fn font_features(&self) -> &[FontFeature] {
         &self.font_features
     }
