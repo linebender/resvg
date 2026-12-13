@@ -58,7 +58,7 @@ default = ["svgz", "text", "system-fonts", "memmap-fonts", "writer"]
 svgz = ["flate2"]
 # Enables text shaping and layout support.
 # Without it, text elements are still parsed, but have no geometry.
-# Adds around 400KiB to your binary.
+# Adds around 1.5MiB to your binary.
 text = ["linebender_resource_handle", "parlance", "parley_engine", "skrifa", "unicode-script", "unicode-vo", "writer"]
 # Enables `FontdbResolver`, a font resolver based on `fontdb`.
 fontdb = ["text", "dep:fontdb"]
