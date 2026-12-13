@@ -16,6 +16,7 @@ pub(crate) fn convert(
     node: SvgNode,
     state: &converter::State,
     object_bbox: &dyn Fn() -> Option<NonZeroRect>,
+    mode: Option<MaskType>,
     cache: &mut converter::Cache,
 ) -> Option<Arc<Mask>> {
     // A `mask` attribute must reference a `mask` element.
@@ -31,12 +32,21 @@ pub(crate) fn convert(
         .attribute(AId::MaskContentUnits)
         .unwrap_or(Units::UserSpaceOnUse);
 
+    let mask_type = if node.attribute(AId::MaskType) == Some("alpha") {
+        MaskType::Alpha
+    } else {
+        MaskType::Luminance
+    };
+    let kind = mode.unwrap_or(mask_type);
+
     // Check if this element was already converted.
     //
     // Only `userSpaceOnUse` masks can be shared,
     // because `objectBoundingBox` one will be converted into user one
     // and will become node-specific.
-    let cacheable = units == Units::UserSpaceOnUse && content_units == Units::UserSpaceOnUse;
+    let cacheable = kind == mask_type
+        && units == Units::UserSpaceOnUse
+        && content_units == Units::UserSpaceOnUse;
     if cacheable {
         if let Some(mask) = cache.masks.get(node.element_id()) {
             return Some(mask.clone());
@@ -65,8 +75,9 @@ pub(crate) fn convert(
     }
 
     let mut id = NonEmptyString::new(node.element_id().to_string())?;
-    // Generate ID only when we're parsing `objectBoundingBox` mask for the second time.
-    if !cacheable && cache.masks.contains_key(id.get()) {
+    // Generate ID only when we're parsing `objectBoundingBox` mask for the second time,
+    // or when `mask-mode` changes the type, so the variant isn't cached as the mask itself.
+    if kind != mask_type || (!cacheable && cache.masks.contains_key(id.get())) {
         id = cache.gen_mask_id();
     }
     let id_copy = id.get().to_string();
@@ -87,19 +98,13 @@ pub(crate) fn convert(
     // Resolve linked mask.
     let mut mask = None;
     if let Some(link) = node.attribute::<SvgNode>(AId::Mask) {
-        mask = convert(link, state, object_bbox, cache);
+        mask = convert(link, state, object_bbox, mask_mode(node), cache);
 
         // Linked `mask` must be valid.
         if mask.is_none() {
             return None;
         }
     }
-
-    let kind = if node.attribute(AId::MaskType) == Some("alpha") {
-        MaskType::Alpha
-    } else {
-        MaskType::Luminance
-    };
 
     let mut mask = Mask {
         id,
@@ -157,4 +162,18 @@ pub(crate) fn convert(
     let mask = Arc::new(mask);
     cache.masks.insert(id_copy, mask.clone());
     Some(mask)
+}
+
+pub(crate) fn mask_mode(node: SvgNode) -> Option<MaskType> {
+    let modes: Option<Vec<_>> = node
+        .attribute::<&str>(AId::MaskMode)?
+        .split(',')
+        .map(|mode| match mode.trim() {
+            "alpha" => Some(Some(MaskType::Alpha)),
+            "luminance" => Some(Some(MaskType::Luminance)),
+            "match-source" => Some(None),
+            _ => None,
+        })
+        .collect();
+    *modes?.first()?
 }

@@ -9,11 +9,9 @@ pub fn apply(
     pixmap: &mut tiny_skia::Pixmap,
 ) {
     let mut clip_pixmap = tiny_skia::Pixmap::new(pixmap.width(), pixmap.height()).unwrap();
-    clip_pixmap.fill(tiny_skia::Color::BLACK);
 
     draw_children(
         clip.root(),
-        tiny_skia::BlendMode::Clear,
         transform.pre_concat(clip.transform()),
         &mut clip_pixmap.as_mut(),
     );
@@ -22,14 +20,12 @@ pub fn apply(
         apply(clip, transform, pixmap);
     }
 
-    let mut mask = tiny_skia::Mask::from_pixmap(clip_pixmap.as_ref(), tiny_skia::MaskType::Alpha);
-    mask.invert();
+    let mask = tiny_skia::Mask::from_pixmap(clip_pixmap.as_ref(), tiny_skia::MaskType::Alpha);
     pixmap.apply_mask(&mask);
 }
 
 fn draw_children(
     parent: &usvg::Group,
-    mode: tiny_skia::BlendMode,
     transform: tiny_skia::Transform,
     pixmap: &mut tiny_skia::PixmapMut,
 ) {
@@ -46,10 +42,16 @@ fn draw_children(
                     needed_bbox: tiny_skia::IntRect::from_xywh(0, 0, 1, 1).unwrap(),
                 };
 
-                crate::path::fill_path(path, mode, &ctx, transform, pixmap);
+                crate::path::fill_path(
+                    path,
+                    tiny_skia::BlendMode::SourceOver,
+                    &ctx,
+                    transform,
+                    pixmap,
+                );
             }
             usvg::Node::Text(text) => {
-                draw_children(text.flattened(), mode, transform, pixmap);
+                draw_children(text.flattened(), transform, pixmap);
             }
             usvg::Node::Group(group) => {
                 let transform = transform.pre_concat(group.transform());
@@ -60,7 +62,7 @@ fn draw_children(
                     // clip it, and only then draw it to the `clipPath`.
                     clip_group(group, clip, transform, pixmap);
                 } else {
-                    draw_children(group, mode, transform, pixmap);
+                    draw_children(group, transform, pixmap);
                 }
             }
             _ => {}
@@ -76,21 +78,14 @@ fn clip_group(
 ) -> Option<()> {
     let mut clip_pixmap = tiny_skia::Pixmap::new(pixmap.width(), pixmap.height()).unwrap();
 
-    draw_children(
-        children,
-        tiny_skia::BlendMode::SourceOver,
-        transform,
-        &mut clip_pixmap.as_mut(),
-    );
+    draw_children(children, transform, &mut clip_pixmap.as_mut());
     apply(clip, transform, &mut clip_pixmap);
 
-    let mut paint = tiny_skia::PixmapPaint::default();
-    paint.blend_mode = tiny_skia::BlendMode::Xor;
     pixmap.draw_pixmap(
         0,
         0,
         clip_pixmap.as_ref(),
-        &paint,
+        &tiny_skia::PixmapPaint::default(),
         tiny_skia::Transform::identity(),
         None,
     );

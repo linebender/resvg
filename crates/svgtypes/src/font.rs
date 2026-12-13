@@ -231,6 +231,97 @@ impl<'a> FontShorthand<'a> {
     }
 }
 
+/// An OpenType feature setting.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct FontFeature {
+    /// The feature tag.
+    pub tag: [u8; 4],
+    /// The feature value: 0 disables the feature, 1 enables it,
+    /// and larger values select an alternate.
+    pub value: u32,
+}
+
+/// Parses a [`font-feature-settings`] value.
+///
+/// [`font-feature-settings`]: https://www.w3.org/TR/css-fonts-4/#font-feature-settings-prop
+pub fn parse_font_feature_settings(text: &str) -> Result<Vec<FontFeature>, Error> {
+    if text.trim() == "normal" {
+        return Ok(Vec::new());
+    }
+
+    let mut s = Stream::from(text);
+    let mut features = Vec::new();
+    loop {
+        s.skip_spaces();
+        let tag: [u8; 4] = s
+            .parse_quoted_string()?
+            .as_bytes()
+            .try_into()
+            .map_err(|_| Error::InvalidValue)?;
+        if !tag.iter().all(|b| (0x20..=0x7E).contains(b)) {
+            return Err(Error::InvalidValue);
+        }
+
+        s.skip_spaces();
+        let value = match s.curr_byte() {
+            Err(_) | Ok(b',') => 1,
+            Ok(b'+' | b'0'..=b'9') => s
+                .consume_bytes(|_, c| c == b'+' || c.is_ascii_digit())
+                .parse()
+                .map_err(|_| Error::InvalidNumber(s.calc_char_pos()))?,
+            _ => match s.consume_ascii_ident() {
+                "on" => 1,
+                "off" => 0,
+                _ => return Err(Error::InvalidValue),
+            },
+        };
+        features.push(FontFeature { tag, value });
+
+        s.skip_spaces();
+        if s.at_end() {
+            return Ok(features);
+        }
+        s.consume_byte(b',')?;
+    }
+}
+
+/// Parses a [`font-variant-numeric`] value into the OpenType features it enables.
+///
+/// [`font-variant-numeric`]: https://www.w3.org/TR/css-fonts-4/#font-variant-numeric-prop
+pub fn parse_font_variant_numeric(text: &str) -> Result<Vec<FontFeature>, Error> {
+    if text.trim() == "normal" {
+        return Ok(Vec::new());
+    }
+
+    let mut groups = [None; 5];
+    for keyword in text.split_ascii_whitespace() {
+        let (group, tag) = match keyword {
+            "lining-nums" => (0, b"lnum"),
+            "oldstyle-nums" => (0, b"onum"),
+            "proportional-nums" => (1, b"pnum"),
+            "tabular-nums" => (1, b"tnum"),
+            "diagonal-fractions" => (2, b"frac"),
+            "stacked-fractions" => (2, b"afrc"),
+            "ordinal" => (3, b"ordn"),
+            "slashed-zero" => (4, b"zero"),
+            _ => return Err(Error::InvalidValue),
+        };
+        if groups[group].replace(*tag).is_some() {
+            return Err(Error::InvalidValue);
+        }
+    }
+
+    let features: Vec<_> = groups
+        .into_iter()
+        .flatten()
+        .map(|tag| FontFeature { tag, value: 1 })
+        .collect();
+    if features.is_empty() {
+        return Err(Error::InvalidValue);
+    }
+    Ok(features)
+}
+
 #[rustfmt::skip]
 #[cfg(test)]
 mod tests {
@@ -350,4 +441,50 @@ mod tests {
     font_shorthand_err!(font_shorthand_err_5, "'Noto Sans' 13pt", Error::UnexpectedData(0));
     font_shorthand_err!(font_shorthand_err_6,
         "small-caps normal normal normal italic xx-large Times", Error::UnexpectedData(32));
+
+    fn features(list: &[(&[u8; 4], u32)]) -> Vec<FontFeature> {
+        list.iter().map(|(tag, value)| FontFeature { tag: **tag, value: *value }).collect()
+    }
+
+    macro_rules! font_feature_settings {
+        ($name:ident, $text:expr, $result:expr) => (
+            #[test]
+            fn $name() {
+                assert_eq!(parse_font_feature_settings($text), $result);
+            }
+        )
+    }
+
+    font_feature_settings!(font_feature_settings_normal, "normal", Ok(vec![]));
+    font_feature_settings!(font_feature_settings_tag_only, "'tnum'", Ok(features(&[(b"tnum", 1)])));
+    font_feature_settings!(font_feature_settings_list, "'zero' on, \"liga\" off, 'salt' 3,'ss01'+2",
+        Ok(features(&[(b"zero", 1), (b"liga", 0), (b"salt", 3), (b"ss01", 2)])));
+    font_feature_settings!(font_feature_settings_no_space, "'tnum'1", Ok(features(&[(b"tnum", 1)])));
+    font_feature_settings!(font_feature_settings_comma_in_tag, "',,,,'", Ok(features(&[(b",,,,", 1)])));
+    font_feature_settings!(font_feature_settings_err_empty, "", Err(Error::UnexpectedEndOfStream));
+    font_feature_settings!(font_feature_settings_err_unquoted, "tnum", Err(Error::InvalidValue));
+    font_feature_settings!(font_feature_settings_err_short_tag, "'tnu'", Err(Error::InvalidValue));
+    font_feature_settings!(font_feature_settings_err_non_ascii_tag, "'tnü'", Err(Error::InvalidValue));
+    font_feature_settings!(font_feature_settings_err_negative, "'tnum' -1", Err(Error::InvalidValue));
+    font_feature_settings!(font_feature_settings_err_float, "'tnum' 1.5", Err(Error::InvalidChar(vec![b'.', b','], 9)));
+    font_feature_settings!(font_feature_settings_err_trailing_comma, "'tnum',", Err(Error::UnexpectedEndOfStream));
+    font_feature_settings!(font_feature_settings_err_missing_comma, "'tnum' 'zero'", Err(Error::InvalidValue));
+
+    macro_rules! font_variant_numeric {
+        ($name:ident, $text:expr, $result:expr) => (
+            #[test]
+            fn $name() {
+                assert_eq!(parse_font_variant_numeric($text), $result);
+            }
+        )
+    }
+
+    font_variant_numeric!(font_variant_numeric_normal, "normal", Ok(vec![]));
+    font_variant_numeric!(font_variant_numeric_all_groups,
+        "slashed-zero ordinal stacked-fractions tabular-nums lining-nums",
+        Ok(features(&[(b"lnum", 1), (b"tnum", 1), (b"afrc", 1), (b"ordn", 1), (b"zero", 1)])));
+    font_variant_numeric!(font_variant_numeric_err_empty, "", Err(Error::InvalidValue));
+    font_variant_numeric!(font_variant_numeric_err_same_group, "lining-nums oldstyle-nums", Err(Error::InvalidValue));
+    font_variant_numeric!(font_variant_numeric_err_repeated, "ordinal ordinal", Err(Error::InvalidValue));
+    font_variant_numeric!(font_variant_numeric_err_with_normal, "normal ordinal", Err(Error::InvalidValue));
 }

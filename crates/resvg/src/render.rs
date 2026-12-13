@@ -208,7 +208,9 @@ mod tests {
     #[test]
     fn filter_bbox_outside_int_rect() {
         let svg = r#"<svg filter="url(#f)"><filter id="f" x="2em"><feFlood/></filter><path d="M0 0H1e8V1"/></svg>"#;
-        let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+        let tree =
+            usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
+                .unwrap();
         let mut pixmap = tiny_skia::Pixmap::new(1, 1).unwrap();
 
         // Just make sure we don't panic.

@@ -23,6 +23,8 @@
 - [`<IRI>`](https://www.w3.org/TR/SVG11/types.html#DataTypeIRI)
 - [`<FuncIRI>`](https://www.w3.org/TR/SVG11/types.html#DataTypeFuncIRI)
 - [`paint-order`](https://www.w3.org/TR/SVG2/painting.html#PaintOrder)
+- [`font-feature-settings`](https://www.w3.org/TR/css-fonts-4/#font-feature-settings-prop)
+- [`font-variant-numeric`](https://www.w3.org/TR/css-fonts-4/#font-variant-numeric-prop)
 
 ## Features
 
@@ -87,6 +89,7 @@ mod points;
 mod stream;
 mod transform;
 mod transform_origin;
+mod url;
 mod viewbox;
 
 use crate::stream::{ByteExt, Stream};
@@ -108,4 +111,5 @@ pub use crate::path::*;
 pub use crate::points::*;
 pub use crate::transform::*;
 pub use crate::transform_origin::*;
+pub use crate::url::*;
 pub use crate::viewbox::*;

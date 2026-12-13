@@ -46,7 +46,7 @@ pub(crate) fn convert(
         None => return Ok(Vec::new()),
     };
 
-    let mut has_invalid_urls = false;
+    let mut has_invalid_filters = false;
     let mut filters = Vec::new();
 
     for func in svgtypes::FilterValueListParser::from(value) {
@@ -88,16 +88,16 @@ pub(crate) fn convert(
             svgtypes::FilterValue::Sepia(amount) => FilterFunction::Sepia(amount as f32),
             svgtypes::FilterValue::Saturate(amount) => FilterFunction::Saturate(amount as f32),
             svgtypes::FilterValue::Url(url) => {
-                if let Some(link) = node.document().element_by_id(url) {
-                    if let Ok(res) = convert_url(link, state, object_bbox, cache) {
-                        if let Some(f) = res {
-                            filters.push(f);
-                        }
-                    } else {
-                        has_invalid_urls = true;
-                    }
-                } else {
-                    has_invalid_urls = true;
+                let Some(link) = node
+                    .document()
+                    .element_by_id(url)
+                    .filter(|link| link.tag_name() == Some(EId::Filter))
+                else {
+                    return Ok(Vec::new());
+                };
+                match convert_url(link, state, object_bbox, cache) {
+                    Ok(filter) => filters.push(filter),
+                    Err(()) => has_invalid_filters = true,
                 }
 
                 continue;
@@ -133,11 +133,7 @@ pub(crate) fn convert(
         }));
     }
 
-    // If a `filter` attribute had urls pointing to a missing elements
-    // and there are no valid filters at all - this is an error.
-    //
-    // Note that an invalid url is not an error in general.
-    if filters.is_empty() && has_invalid_urls {
+    if filters.is_empty() && has_invalid_filters {
         return Err(());
     }
 
@@ -149,7 +145,7 @@ fn convert_url(
     state: &converter::State,
     object_bbox: Option<NonZeroRect>,
     cache: &mut converter::Cache,
-) -> Result<Option<Arc<Filter>>, ()> {
+) -> Result<Arc<Filter>, ()> {
     let units = convert_units(node, AId::FilterUnits, Units::ObjectBoundingBox);
     let primitive_units = convert_units(node, AId::PrimitiveUnits, Units::UserSpaceOnUse);
 
@@ -161,7 +157,7 @@ fn convert_url(
     let cacheable = units == Units::UserSpaceOnUse && primitive_units == Units::UserSpaceOnUse;
     if cacheable {
         if let Some(filter) = cache.filters.get(node.element_id()) {
-            return Ok(Some(filter.clone()));
+            return Ok(filter.clone());
         }
     }
 
@@ -241,7 +237,7 @@ fn convert_url(
 
     cache.filters.insert(id_copy, filter.clone());
 
-    Ok(Some(filter))
+    Ok(filter)
 }
 
 fn find_filter_with_primitives<'a>(node: SvgNode<'a, 'a>) -> Option<SvgNode<'a, 'a>> {

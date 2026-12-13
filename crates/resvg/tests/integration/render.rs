@@ -290,6 +290,7 @@ use crate::render;
 #[test] fn filters_feTurbulence_stitchTiles_eq_stitch() { assert_eq!(render("tests/filters/feTurbulence/stitchTiles=stitch"), 0); }
 #[test] fn filters_feTurbulence_type_eq_fractalNoise() { assert_eq!(render("tests/filters/feTurbulence/type=fractalNoise"), 0); }
 #[test] fn filters_feTurbulence_type_eq_invalid() { assert_eq!(render("tests/filters/feTurbulence/type=invalid"), 0); }
+#[test] fn filters_filter_FuncIRI_to_a_non_filter_element() { assert_eq!(render("tests/filters/filter/FuncIRI-to-a-non-filter-element"), 0); }
 #[test] fn filters_filter_color_interpolation_filters_eq_sRGB() { assert_eq!(render("tests/filters/filter/color-interpolation-filters=sRGB"), 0); }
 #[test] fn filters_filter_complex_order_and_xlink_href() { assert_eq!(render("tests/filters/filter/complex-order-and-xlink-href"), 0); }
 #[test] fn filters_filter_content_outside_the_canvas_2() { assert_eq!(render("tests/filters/filter/content-outside-the-canvas-2"), 0); }
@@ -433,6 +434,7 @@ use crate::render;
 #[test] fn masking_clipPath_clip_path_on_child() { assert_eq!(render("tests/masking/clipPath/clip-path-on-child"), 0); }
 #[test] fn masking_clipPath_clip_path_on_children_referencing_a_non_clipPath_element() { assert_eq!(render("tests/masking/clipPath/clip-path-on-children-referencing-a-non-clipPath-element"), 0); }
 #[test] fn masking_clipPath_clip_path_on_children() { assert_eq!(render("tests/masking/clipPath/clip-path-on-children"), 0); }
+#[test] fn masking_clipPath_clip_path_on_overlapping_child() { assert_eq!(render("tests/masking/clipPath/clip-path-on-overlapping-child"), 0); }
 #[test] fn masking_clipPath_clip_path_on_self_2() { assert_eq!(render("tests/masking/clipPath/clip-path-on-self-2"), 0); }
 #[test] fn masking_clipPath_clip_path_on_self_referencing_a_non_clipPath_element() { assert_eq!(render("tests/masking/clipPath/clip-path-on-self-referencing-a-non-clipPath-element"), 0); }
 #[test] fn masking_clipPath_clip_path_on_self() { assert_eq!(render("tests/masking/clipPath/clip-path-on-self"), 0); }
@@ -491,6 +493,13 @@ use crate::render;
 #[test] fn masking_mask_invalid_child() { assert_eq!(render("tests/masking/mask/invalid-child"), 0); }
 #[test] fn masking_mask_invisible_child_1() { assert_eq!(render("tests/masking/mask/invisible-child-1"), 0); }
 #[test] fn masking_mask_invisible_child_2() { assert_eq!(render("tests/masking/mask/invisible-child-2"), 0); }
+#[test] fn masking_mask_mask_mode_as_attribute() { assert_eq!(render("tests/masking/mask/mask-mode-as-attribute"), 0); }
+#[test] fn masking_mask_mask_mode_on_mask_with_mask() { assert_eq!(render("tests/masking/mask/mask-mode-on-mask-with-mask"), 0); }
+#[test] fn masking_mask_mask_mode_on_shared_mask() { assert_eq!(render("tests/masking/mask/mask-mode-on-shared-mask"), 0); }
+#[test] fn masking_mask_mask_mode_with_an_invalid_value() { assert_eq!(render("tests/masking/mask/mask-mode-with-an-invalid-value"), 0); }
+#[test] fn masking_mask_mask_mode_with_multiple_values() { assert_eq!(render("tests/masking/mask/mask-mode-with-multiple-values"), 0); }
+#[test] fn masking_mask_mask_mode_eq_alpha() { assert_eq!(render("tests/masking/mask/mask-mode=alpha"), 0); }
+#[test] fn masking_mask_mask_mode_eq_luminance() { assert_eq!(render("tests/masking/mask/mask-mode=luminance"), 0); }
 #[test] fn masking_mask_mask_on_child() { assert_eq!(render("tests/masking/mask/mask-on-child"), 0); }
 #[test] fn masking_mask_mask_on_self_with_mask_type_eq_alpha() { assert_eq!(render("tests/masking/mask/mask-on-self-with-mask-type=alpha"), 0); }
 #[test] fn masking_mask_mask_on_self_with_mixed_mask_type() { assert_eq!(render("tests/masking/mask/mask-on-self-with-mixed-mask-type"), 0); }
@@ -861,6 +870,7 @@ use crate::render;
 #[test] fn painting_marker_recursive_3() { assert_eq!(render("tests/painting/marker/recursive-3"), 0); }
 #[test] fn painting_marker_recursive_4() { assert_eq!(render("tests/painting/marker/recursive-4"), 0); }
 #[test] fn painting_marker_recursive_5() { assert_eq!(render("tests/painting/marker/recursive-5"), 0); }
+#[test] fn painting_marker_recursive_reference_via_display_none_element() { assert_eq!(render("tests/painting/marker/recursive-reference-via-display-none-element"), 0); }
 #[test] fn painting_marker_recursive_via_mask() { assert_eq!(render("tests/painting/marker/recursive-via-mask"), 0); }
 #[test] fn painting_marker_recursive_via_pattern() { assert_eq!(render("tests/painting/marker/recursive-via-pattern"), 0); }
 #[test] fn painting_marker_target_with_subpaths_1() { assert_eq!(render("tests/painting/marker/target-with-subpaths-1"), 0); }
@@ -870,6 +880,7 @@ use crate::render;
 #[test] fn painting_marker_with_a_large_stroke() { assert_eq!(render("tests/painting/marker/with-a-large-stroke"), 0); }
 #[test] fn painting_marker_with_a_text_child() { assert_eq!(render("tests/painting/marker/with-a-text-child"), 0); }
 #[test] fn painting_marker_with_an_image_child() { assert_eq!(render("tests/painting/marker/with-an-image-child"), 0); }
+#[test] fn painting_marker_with_filter() { assert_eq!(render("tests/painting/marker/with-filter"), 0); }
 #[test] fn painting_marker_with_invalid_markerUnits() { assert_eq!(render("tests/painting/marker/with-invalid-markerUnits"), 0); }
 #[test] fn painting_marker_with_markerUnits_eq_userSpaceOnUse() { assert_eq!(render("tests/painting/marker/with-markerUnits=userSpaceOnUse"), 0); }
 #[test] fn painting_marker_with_viewBox_1() { assert_eq!(render("tests/painting/marker/with-viewBox-1"), 0); }
@@ -1202,6 +1213,7 @@ use crate::render;
 #[test] fn structure_image_no_width_on_svg() { assert_eq!(render("tests/structure/image/no-width-on-svg"), 0); }
 #[test] fn structure_image_no_width() { assert_eq!(render("tests/structure/image/no-width"), 0); }
 #[test] fn structure_image_objectBoundingBox_clip_on_sliced_image() { assert_eq!(render("tests/structure/image/objectBoundingBox-clip-on-sliced-image"), 0); }
+#[test] fn structure_image_percent_encoded_href() { assert_eq!(render("tests/structure/image/percent-encoded-href"), 0); }
 #[test] fn structure_image_preserveAspectRatio_eq_none_on_svg() { assert_eq!(render("tests/structure/image/preserveAspectRatio=none-on-svg"), 0); }
 #[test] fn structure_image_preserveAspectRatio_eq_none() { assert_eq!(render("tests/structure/image/preserveAspectRatio=none"), 0); }
 #[test] fn structure_image_preserveAspectRatio_eq_xMaxYMax_meet_on_svg() { assert_eq!(render("tests/structure/image/preserveAspectRatio=xMaxYMax-meet-on-svg"), 0); }
@@ -1461,6 +1473,7 @@ use crate::render;
 #[test] fn text_baseline_shift_nested_super() { assert_eq!(render("tests/text/baseline-shift/nested-super"), 0); }
 #[test] fn text_baseline_shift_nested_with_baseline_1() { assert_eq!(render("tests/text/baseline-shift/nested-with-baseline-1"), 0); }
 #[test] fn text_baseline_shift_nested_with_baseline_2() { assert_eq!(render("tests/text/baseline-shift/nested-with-baseline-2"), 0); }
+#[test] fn text_baseline_shift_object_bounding_box() { assert_eq!(render("tests/text/baseline-shift/object-bounding-box"), 0); }
 #[test] fn text_baseline_shift_sub_without_OS2_table() { assert_eq!(render("tests/text/baseline-shift/sub-without-OS2-table"), 0); }
 #[test] fn text_baseline_shift_sub() { assert_eq!(render("tests/text/baseline-shift/sub"), 0); }
 #[test] fn text_baseline_shift_super_without_OS2_table() { assert_eq!(render("tests/text/baseline-shift/super-without-OS2-table"), 0); }
@@ -1507,6 +1520,7 @@ use crate::render;
 #[test] fn text_font_family_double_quoted() { assert_eq!(render("tests/text/font-family/double-quoted"), 0); }
 #[test] fn text_font_family_fallback_1() { assert_eq!(render("tests/text/font-family/fallback-1"), 0); }
 #[test] fn text_font_family_fallback_2() { assert_eq!(render("tests/text/font-family/fallback-2"), 0); }
+#[test] fn text_font_family_fallback_skips_last_resort_font() { assert_eq!(render("tests/text/font-family/fallback-skips-last-resort-font"), 0); }
 #[test] fn text_font_family_fantasy() { assert_eq!(render("tests/text/font-family/fantasy"), 0); }
 #[test] fn text_font_family_font_list() { assert_eq!(render("tests/text/font-family/font-list"), 0); }
 #[test] fn text_font_family_monospace() { assert_eq!(render("tests/text/font-family/monospace"), 0); }
@@ -1515,6 +1529,14 @@ use crate::render;
 #[test] fn text_font_family_sans_serif() { assert_eq!(render("tests/text/font-family/sans-serif"), 0); }
 #[test] fn text_font_family_serif() { assert_eq!(render("tests/text/font-family/serif"), 0); }
 #[test] fn text_font_family_source_sans_pro() { assert_eq!(render("tests/text/font-family/source-sans-pro"), 0); }
+#[test] fn text_font_feature_settings_as_attribute() { assert_eq!(render("tests/text/font-feature-settings/as-attribute"), 0); }
+#[test] fn text_font_feature_settings_invalid_value() { assert_eq!(render("tests/text/font-feature-settings/invalid-value"), 0); }
+#[test] fn text_font_feature_settings_multiple_features() { assert_eq!(render("tests/text/font-feature-settings/multiple-features"), 0); }
+#[test] fn text_font_feature_settings_off_on_tspan() { assert_eq!(render("tests/text/font-feature-settings/off-on-tspan"), 0); }
+#[test] fn text_font_feature_settings_on() { assert_eq!(render("tests/text/font-feature-settings/on"), 0); }
+#[test] fn text_font_feature_settings_overrides_font_variant_numeric() { assert_eq!(render("tests/text/font-feature-settings/overrides-font-variant-numeric"), 0); }
+#[test] fn text_font_feature_settings_overrides_small_caps() { assert_eq!(render("tests/text/font-feature-settings/overrides-small-caps"), 0); }
+#[test] fn text_font_feature_settings_reset_by_font_shorthand() { assert_eq!(render("tests/text/font-feature-settings/reset-by-font-shorthand"), 0); }
 #[test] fn text_font_kerning_arabic_script() { assert_eq!(render("tests/text/font-kerning/arabic-script"), 0); }
 #[test] fn text_font_kerning_as_property() { assert_eq!(render("tests/text/font-kerning/as-property"), 0); }
 #[test] fn text_font_kerning_none() { assert_eq!(render("tests/text/font-kerning/none"), 0); }
@@ -1547,6 +1569,14 @@ use crate::render;
 #[test] fn text_font_style_oblique() { assert_eq!(render("tests/text/font-style/oblique"), 0); }
 #[test] fn text_font_variant_inherit() { assert_eq!(render("tests/text/font-variant/inherit"), 0); }
 #[test] fn text_font_variant_small_caps() { assert_eq!(render("tests/text/font-variant/small-caps"), 0); }
+#[test] fn text_font_variant_numeric_as_attribute() { assert_eq!(render("tests/text/font-variant-numeric/as-attribute"), 0); }
+#[test] fn text_font_variant_numeric_diagonal_fractions() { assert_eq!(render("tests/text/font-variant-numeric/diagonal-fractions"), 0); }
+#[test] fn text_font_variant_numeric_invalid_value() { assert_eq!(render("tests/text/font-variant-numeric/invalid-value"), 0); }
+#[test] fn text_font_variant_numeric_normal_on_tspan() { assert_eq!(render("tests/text/font-variant-numeric/normal-on-tspan"), 0); }
+#[test] fn text_font_variant_numeric_oldstyle_nums() { assert_eq!(render("tests/text/font-variant-numeric/oldstyle-nums"), 0); }
+#[test] fn text_font_variant_numeric_ordinal() { assert_eq!(render("tests/text/font-variant-numeric/ordinal"), 0); }
+#[test] fn text_font_variant_numeric_proportional_nums() { assert_eq!(render("tests/text/font-variant-numeric/proportional-nums"), 0); }
+#[test] fn text_font_variant_numeric_reset_by_font_shorthand() { assert_eq!(render("tests/text/font-variant-numeric/reset-by-font-shorthand"), 0); }
 #[test] fn text_font_variation_settings_all_axes_combined() { assert_eq!(render("tests/text/font-variation-settings/all-axes-combined"), 0); }
 #[test] fn text_font_variation_settings_auto_font_stretch_condensed() { assert_eq!(render("tests/text/font-variation-settings/auto-font-stretch-condensed"), 0); }
 #[test] fn text_font_variation_settings_auto_font_style_oblique() { assert_eq!(render("tests/text/font-variation-settings/auto-font-style-oblique"), 0); }
