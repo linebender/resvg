@@ -212,7 +212,7 @@ impl Stream<'_> {
                         self.advance(1);
                         self.skip_spaces();
                     }
-                    color.alpha = (self.parse_list_number()? * 255.0).round() as u8;
+                    color.alpha = (self.parse_list_number_or_percent()? * 255.0).round() as u8;
                 }
 
                 self.skip_spaces();
@@ -541,6 +541,24 @@ mod tests {
     );
 
     test!(
+        rgba_with_percent_alpha,
+        "rgba(10, 20, 30, 5%)",
+        Color::new_rgba(10, 20, 30, 13)
+    );
+
+    test!(
+        rgb_with_percent_alpha,
+        "rgb(10 20 30 / 50%)",
+        Color::new_rgba(10, 20, 30, 128)
+    );
+
+    test!(
+        rgb_percent_alpha_clamped,
+        "rgb(100% 0% 0% / 150%)",
+        Color::new_rgb(255, 0, 0)
+    );
+
+    test!(
         rgba_half,
         "rgba(10, 20, 30, 0.5)",
         Color::new_rgba(10, 20, 30, 128)
@@ -762,12 +780,6 @@ mod tests {
         invalid_input_2,
         "#9ߞpx! ;",
         "invalid value"
-    );
-
-    test_err!(
-        rgba_with_percent_alpha,
-        "rgba(10, 20, 30, 5%)",
-        "expected ')' not '%' at position 19"
     );
 
     test_err!(
