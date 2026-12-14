@@ -75,6 +75,13 @@ impl<'a> Stream<'a> {
     pub fn parse_func_iri(&mut self) -> Result<&'a str, Error> {
         self.skip_spaces();
         self.consume_string(b"url(")?;
+        let link = self.parse_func_iri_argument()?;
+        self.consume_byte(b')')?;
+        Ok(link)
+    }
+
+    // Parse the local reference, leaving the closing parenthesis to the caller.
+    pub(crate) fn parse_func_iri_argument(&mut self) -> Result<&'a str, Error> {
         self.skip_spaces();
 
         let quote = match self.curr_byte() {
@@ -103,7 +110,6 @@ impl<'a> Stream<'a> {
             self.consume_byte(quote)?;
             self.skip_spaces();
         }
-        self.consume_byte(b')')?;
         Ok(link)
     }
 }

@@ -194,15 +194,13 @@ impl<'a> FilterValueListParser<'a> {
             b"saturate" => FilterValue::Saturate(parse_generic_color_func(s)?),
             b"sepia" => FilterValue::Sepia(parse_generic_color_func(s)?),
             b"url" => {
-                s.consume_byte(b'#')?;
-                let link = s.consume_bytes(|_, c| c != b' ' && c != b')');
-                if !link.is_empty() {
-                    FilterValue::Url(link)
-                } else {
-                    return Err(FilterValueListParserError::InvalidUrl(
-                        s.calc_char_pos_at(start),
-                    ));
-                }
+                let link = s.parse_func_iri_argument().map_err(|err| match err {
+                    Error::InvalidValue => {
+                        FilterValueListParserError::InvalidUrl(s.calc_char_pos_at(start))
+                    }
+                    _ => err.into(),
+                })?;
+                FilterValue::Url(link)
             }
             _ => {
                 return Err(Error::UnexpectedData(s.calc_char_pos_at(start)).into());
@@ -577,6 +575,24 @@ mod tests {
         let mut parser = FilterValueListParser::from("url(#qwe)");
         assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Url("qwe"));
         assert!(parser.next().is_none());
+    }
+
+    #[test]
+    fn quoted_filter_urls() {
+        let mut parser = FilterValueListParser::from(r##"url('#first') blur() url( "#second" )"##);
+        assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Url("first"));
+        assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Blur(Length::zero()));
+        assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Url("second"));
+        assert!(parser.next().is_none());
+    }
+
+    #[test]
+    fn invalid_quoted_filter_urls() {
+        for input in ["url('#')", "url('#id\")", "url('external.svg#id')"] {
+            let mut parser = FilterValueListParser::from(input);
+            assert!(parser.next().unwrap().is_err());
+            assert!(parser.next().is_none());
+        }
     }
 
     #[test]
