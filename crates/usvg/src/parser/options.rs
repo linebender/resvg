@@ -34,6 +34,7 @@ pub const DEFAULT_MAX_DEPTH: u32 = 1024;
 /// ```
 /// let mut opt = usvg::Options::default();
 /// opt.limits.max_nodes = Some(10_000);
+/// opt.limits.max_resource_instances = Some(1_000);
 /// ```
 #[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
@@ -44,6 +45,17 @@ pub struct Limits {
     /// Exceeding this limit returns [`crate::Error::ElementsLimitReached`].
     /// This does not limit the initial XML parse or relax built-in limits.
     pub max_nodes: Option<usize>,
+
+    /// Maximum combined number of marker placements, mask references and
+    /// clip path references processed while converting one SVG document.
+    ///
+    /// Each marker placement counts separately. Each visit to a mask or clip
+    /// path counts once, including cache hits. Reusing a cached resource
+    /// skips its descendants, so they are counted only when visited.
+    ///
+    /// Exceeding this limit returns [`crate::Error::ResourceLimitReached`].
+    /// The limit does not bound path preparation or later rendering work.
+    pub max_resource_instances: Option<usize>,
 }
 
 /// Processing options.

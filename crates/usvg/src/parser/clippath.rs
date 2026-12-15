@@ -14,6 +14,8 @@ pub(crate) fn convert(
     object_bbox: &dyn Fn() -> Option<NonZeroRect>,
     cache: &mut converter::Cache,
 ) -> Option<Arc<ClipPath>> {
+    cache.use_resource()?;
+
     // The whole clip path should be ignored when a transform is invalid.
     let mut transform = resolve_clip_path_transform(node, state)?;
 

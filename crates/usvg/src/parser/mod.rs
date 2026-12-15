@@ -42,6 +42,9 @@ pub enum Error {
     /// The number of nodes exceeded the configured limit.
     ElementsLimitReached,
 
+    /// Conversion exceeded [`Limits::max_resource_instances`]. No partial tree is returned.
+    ResourceLimitReached,
+
     /// SVG doesn't have a valid size.
     ///
     /// Occurs when width and/or height are <= 0.
@@ -76,6 +79,9 @@ impl std::fmt::Display for Error {
             }
             Error::ElementsLimitReached => {
                 write!(f, "the maximum number of SVG nodes has been reached")
+            }
+            Error::ResourceLimitReached => {
+                write!(f, "the SVG resource instance limit has been reached")
             }
             Error::InvalidSize => {
                 write!(f, "SVG has an invalid size")

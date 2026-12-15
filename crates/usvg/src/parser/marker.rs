@@ -56,6 +56,10 @@ pub(crate) fn convert(
     ];
 
     for (aid, kind) in &list {
+        if cache.resource_limit_exceeded() {
+            break;
+        }
+
         let mut marker = None;
         if let Some(link) = node.find_attribute::<SvgNode>(*aid) {
             if link.tag_name() == Some(EId::Marker) {
@@ -175,6 +179,7 @@ fn resolve(
     };
 
     let draw_marker = |p: tiny_skia_path::Point, idx: usize| {
+        cache.use_resource()?;
         let mut ts = Transform::from_translate(p.x, p.y);
 
         let angle = match orientation {
@@ -206,11 +211,10 @@ fn resolve(
         if g.has_children() {
             parent.children.push(Node::Group(Box::new(g)));
         }
+        Some(())
     };
 
-    draw_markers(&segments, marker_kind, draw_marker);
-
-    Some(())
+    draw_markers(&segments, marker_kind, draw_marker)
 }
 
 fn stroke_scale(
@@ -224,14 +228,14 @@ fn stroke_scale(
     }
 }
 
-fn draw_markers<P>(path: &[Segment], kind: MarkerKind, mut draw_marker: P)
+fn draw_markers<P>(path: &[Segment], kind: MarkerKind, mut draw_marker: P) -> Option<()>
 where
-    P: FnMut(tiny_skia_path::Point, usize),
+    P: FnMut(tiny_skia_path::Point, usize) -> Option<()>,
 {
     match kind {
         MarkerKind::Start => {
             if let Some(Segment::MoveTo(p)) = path.first().cloned() {
-                draw_marker(p, 0);
+                draw_marker(p, 0)?;
             }
         }
         MarkerKind::Middle => {
@@ -248,7 +252,7 @@ where
                     }
                 };
 
-                draw_marker(p, i);
+                draw_marker(p, i)?;
 
                 i += 1;
             }
@@ -257,19 +261,20 @@ where
             let idx = path.len() - 1;
             match path.last().cloned() {
                 Some(Segment::LineTo(p)) => {
-                    draw_marker(p, idx);
+                    draw_marker(p, idx)?;
                 }
                 Some(Segment::CubicTo(_, _, p)) => {
-                    draw_marker(p, idx);
+                    draw_marker(p, idx)?;
                 }
                 Some(Segment::Close) => {
                     let p = get_subpath_start(path, idx);
-                    draw_marker(p, idx);
+                    draw_marker(p, idx)?;
                 }
                 _ => {}
             }
         }
     }
+    Some(())
 }
 
 fn calc_vertex_angles(path: &[Segment]) -> Vec<f32> {
