@@ -1,6 +1,7 @@
 // Copyright 2021 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use simplecss::Declaration;
@@ -78,6 +79,10 @@ fn parse<'input>(
 ) -> Result<Document<'input>, Error> {
     let mut doc = Document {
         max_nodes: opt.limits.max_nodes,
+        css: CssBudget {
+            operations: opt.limits.max_css_operations,
+            value_bytes: opt.limits.max_css_value_bytes,
+        },
         nodes: Vec::new(),
         attrs: Vec::new(),
         links: HashMap::new(),
@@ -324,6 +329,8 @@ pub(crate) fn parse_svg_element<'input>(
         }
     }
 
+    // Keep the counters local while insert_attribute borrows the document.
+    let mut css = doc.css;
     let mut insert_attribute = |aid, value: roxmltree::StringStorage<'input>, important: bool| {
         // Check that attribute already exists.
         let idx = doc.attrs[attrs_start_idx..]
@@ -368,8 +375,9 @@ pub(crate) fn parse_svg_element<'input>(
 
     // Apply CSS.
     for rule in &style_sheet.rules {
-        if rule.selector.matches(&XmlNode(xml_node)) {
+        if css.matches(&rule.selector, xml_node)? {
             for declaration in &rule.declarations {
+                css.declaration(declaration)?;
                 write_declaration(
                     declaration,
                     roxmltree::StringStorage::new_owned,
@@ -385,15 +393,19 @@ pub(crate) fn parse_svg_element<'input>(
             roxmltree::StringStorage::Borrowed(value) => write_declarations(
                 value,
                 roxmltree::StringStorage::Borrowed,
+                &mut css,
                 &mut insert_attribute,
-            ),
+            )?,
             roxmltree::StringStorage::Owned(_) => write_declarations(
                 style.value(),
                 roxmltree::StringStorage::new_owned,
+                &mut css,
                 &mut insert_attribute,
-            ),
+            )?,
         }
     }
+
+    doc.css = css;
 
     if doc.nodes.len() > 1_000_000 {
         return Err(roxmltree::Error::NodesLimitReached.into());
@@ -411,11 +423,14 @@ pub(crate) fn parse_svg_element<'input>(
 fn write_declarations<'a, 'input>(
     text: &'a str,
     storage: fn(&'a str) -> roxmltree::StringStorage<'input>,
+    css: &mut CssBudget,
     insert: &mut impl FnMut(AId, roxmltree::StringStorage<'input>, bool),
-) {
+) -> Result<(), Error> {
     for declaration in simplecss::DeclarationTokenizer::from(text) {
+        css.declaration(&declaration)?;
         write_declaration(&declaration, storage, insert);
     }
+    Ok(())
 }
 
 fn write_declaration<'a, 'input>(
@@ -747,23 +762,79 @@ fn resolve_css<'a>(
     sheet
 }
 
-struct XmlNode<'a, 'input: 'a>(roxmltree::Node<'a, 'input>);
+#[derive(Clone, Copy)]
+pub(super) struct CssBudget {
+    operations: Option<usize>,
+    value_bytes: Option<usize>,
+}
 
-impl simplecss::Element for XmlNode<'_, '_> {
+impl CssBudget {
+    fn matches(
+        &mut self,
+        selector: &simplecss::Selector,
+        node: roxmltree::Node,
+    ) -> Result<bool, Error> {
+        let Some(operations) = &mut self.operations else {
+            // No traversal counter is needed for unrestricted or byte-only matching.
+            return Ok(selector.matches(&XmlNode {
+                node,
+                step: || Some(()),
+            }));
+        };
+
+        // simplecss returns a bool, so remember an overrun even if the
+        // interrupted traversal looks like an ordinary selector miss.
+        let remaining = Cell::new(Some(*operations));
+        let step = || {
+            let next = remaining.get()?.checked_sub(1);
+            remaining.set(next);
+            next.map(|_| ())
+        };
+        step().ok_or(Error::StyleLimitReached)?;
+        let matched = selector.matches(&XmlNode { node, step });
+        *operations = remaining.get().ok_or(Error::StyleLimitReached)?;
+        Ok(matched)
+    }
+
+    fn declaration(&mut self, declaration: &Declaration) -> Result<(), Error> {
+        if let Some(operations) = &mut self.operations {
+            *operations = operations.checked_sub(1).ok_or(Error::StyleLimitReached)?;
+        }
+        if let Some(bytes) = &mut self.value_bytes {
+            *bytes = bytes
+                .checked_sub(declaration.value.len())
+                .ok_or(Error::StyleLimitReached)?;
+        }
+        Ok(())
+    }
+}
+
+struct XmlNode<'a, 'input: 'a, F> {
+    node: roxmltree::Node<'a, 'input>,
+    step: F,
+}
+
+impl<F: Fn() -> Option<()> + Copy> simplecss::Element for XmlNode<'_, '_, F> {
     fn parent_element(&self) -> Option<Self> {
-        self.0.parent_element().map(XmlNode)
+        (self.step)()?;
+        self.node
+            .parent_element()
+            .map(|node| Self { node, ..*self })
     }
 
     fn prev_sibling_element(&self) -> Option<Self> {
-        self.0.prev_sibling_element().map(XmlNode)
+        (self.step)()?;
+        self.node
+            .prev_sibling_element()
+            .map(|node| Self { node, ..*self })
     }
 
     fn has_local_name(&self, local_name: &str) -> bool {
-        self.0.tag_name().name() == local_name
+        self.node.tag_name().name() == local_name
     }
 
     fn attribute_matches(&self, local_name: &str, operator: simplecss::AttributeOperator) -> bool {
-        match self.0.attribute(local_name) {
+        match self.node.attribute(local_name) {
             Some(value) => operator.matches(value),
             None => false,
         }

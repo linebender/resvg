@@ -34,6 +34,8 @@ pub const DEFAULT_MAX_DEPTH: u32 = 1024;
 /// ```
 /// let mut opt = usvg::Options::default();
 /// opt.limits.max_nodes = Some(10_000);
+/// opt.limits.max_css_operations = Some(100_000);
+/// opt.limits.max_css_value_bytes = Some(1_000_000);
 /// ```
 #[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
@@ -44,6 +46,29 @@ pub struct Limits {
     /// Exceeding this limit returns [`crate::Error::ElementsLimitReached`].
     /// This does not limit the initial XML parse or relax built-in limits.
     pub max_nodes: Option<usize>,
+
+    /// Maximum number of operations when applying CSS to one document.
+    ///
+    /// Testing a rule's selector against an element costs one operation.
+    /// Individual attribute comparisons are included in that cost. Each parent
+    /// or previous-sibling lookup costs one more, even on a failed match.
+    /// Each declaration processed from a matching rule or an inline `style`
+    /// also costs one, even if another declaration overrides it.
+    ///
+    /// Both CSS limits include injected stylesheets and repeated work for
+    /// `<use>` instances. They exclude stylesheet parsing and storage, and
+    /// presentation attributes such as `fill="red"`. Exceeding either limit
+    /// returns [`crate::Error::StyleLimitReached`].
+    pub max_css_operations: Option<usize>,
+
+    /// Maximum total UTF-8 byte length of CSS declaration values processed
+    /// for matching rules and inline styles in one document.
+    ///
+    /// Counts the value returned by the CSS parser each time the declaration
+    /// is processed, before shorthand expansion. Property names and values
+    /// from unmatched rules are excluded. This limit can be set independently
+    /// of [`Self::max_css_operations`].
+    pub max_css_value_bytes: Option<usize>,
 }
 
 /// Processing options.

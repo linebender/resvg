@@ -837,6 +837,146 @@ fn max_nodes_applies_separately_to_nested_svg_images() {
     assert!(tree.node_by_id("nested").is_none());
 }
 
+fn parse_with_css_limits(
+    svg: &str,
+    operations: Option<usize>,
+    value_bytes: Option<usize>,
+) -> Result<usvg::Tree, usvg::Error> {
+    let mut opt = usvg::Options::default();
+    opt.limits.max_css_operations = operations;
+    opt.limits.max_css_value_bytes = value_bytes;
+    usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default())
+}
+
+#[track_caller]
+fn assert_css_cost(svg: &str, operations: usize, bytes: usize) -> usvg::Tree {
+    let tree = parse_with_css_limits(svg, Some(operations), Some(bytes)).unwrap();
+    if operations > 0 {
+        assert!(matches!(
+            parse_with_css_limits(svg, Some(operations - 1), None),
+            Err(usvg::Error::StyleLimitReached)
+        ));
+    }
+    if bytes > 0 {
+        assert!(matches!(
+            parse_with_css_limits(svg, None, Some(bytes - 1)),
+            Err(usvg::Error::StyleLimitReached)
+        ));
+    }
+    tree
+}
+
+#[test]
+fn max_css_operations_counts_selector_steps_even_on_a_miss() {
+    // Two selector tests. The descendant selector walks to svg and past
+    // the root, while the adjacent selector checks one previous sibling.
+    for (selector, count) in [("missing g", 4), ("missing + g", 3)] {
+        let svg = format!("<svg><style>{selector} {{fill:red}}</style><g/></svg>");
+        assert_css_cost(&svg, count, 0);
+    }
+}
+
+#[test]
+fn max_css_counts_injected_rules_inline_styles_and_use_copies() {
+    let svg = "<svg><g id='a' style='fill:red'/><use href='#a'/></svg>";
+    let parse = |steps, bytes| {
+        let mut opt = usvg::Options::default();
+        opt.style_sheet = Some("g { stroke:blue }".into());
+        opt.limits.max_css_operations = Some(steps);
+        opt.limits.max_css_value_bytes = Some(bytes);
+        usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default())
+    };
+
+    // Four selector tests and two declarations on each copy of g.
+    assert!(parse(8, 14).is_ok());
+    assert!(matches!(parse(7, 14), Err(usvg::Error::StyleLimitReached)));
+    assert!(matches!(parse(8, 13), Err(usvg::Error::StyleLimitReached)));
+}
+
+#[test]
+fn max_css_counts_overridden_declarations_and_preserves_precedence() {
+    let svg = "<svg><style>svg > rect { fill:blue }</style>\
+        <rect width='1' height='1' style='fill:red'/></svg>";
+    // Two selector tests, one parent lookup and two declarations.
+    let tree = assert_css_cost(svg, 5, 7);
+    let usvg::Node::Path(path) = &tree.root().children()[0] else {
+        unreachable!()
+    };
+    assert_eq!(
+        path.fill().unwrap().paint(),
+        &usvg::Paint::Color(Color::new_rgb(255, 0, 0))
+    );
+}
+
+#[test]
+fn max_css_value_bytes_counts_utf8_after_xml_decoding() {
+    // The quotes in the first value are part of the CSS string.
+    for (value, bytes) in [("\"é\"", 4), ("\"&#xE9;\"", 4), ("東", 3), ("&#x6771;", 3)] {
+        let svg = format!("<svg><g style='font-family:{value}'/></svg>");
+        assert_css_cost(&svg, 1, bytes);
+    }
+}
+
+#[test]
+fn max_css_counts_shorthand_before_expansion() {
+    // The same value is used for marker-start, marker-mid and marker-end.
+    assert_css_cost("<svg><g style='marker:none'/></svg>", 1, 4);
+}
+
+#[test]
+fn max_css_allows_presentation_attributes_and_unmatched_values() {
+    assert_css_cost("<svg><rect width='1' height='1' fill='red'/></svg>", 0, 0);
+    assert_css_cost(
+        "<svg><style>circle { fill:blue }</style><rect/></svg>",
+        2,
+        0,
+    );
+}
+
+#[test]
+fn max_css_counts_first_child_lookup() {
+    let svg = "<svg><g/><style>g:first-child {fill:red}</style></svg>";
+    assert_css_cost(svg, 4, 3);
+}
+
+#[test]
+fn max_css_applies_separately_to_nested_svg_images() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <rect id='keep' width='1' height='1' style='fill:red'/>\
+        <image id='nested' width='1' height='1' href=\"data:image/svg+xml,\
+            %3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'%3E\
+            %3Crect width='1' height='1' style='fill:blue'/%3E%3C/svg%3E\"/>\
+    </svg>";
+
+    let tree = parse_with_css_limits(svg, Some(1), Some(4)).unwrap();
+    assert!(tree.node_by_id("keep").is_some());
+    assert!(tree.node_by_id("nested").is_some());
+
+    let tree = parse_with_css_limits(svg, Some(1), Some(3)).unwrap();
+    assert!(tree.node_by_id("keep").is_some());
+    assert!(tree.node_by_id("nested").is_none());
+}
+
+#[test]
+fn max_css_preserves_matching_with_either_or_both_limits_disabled() {
+    let svg = "<svg><style>g > rect + rect {fill:blue}</style><g>\
+        <rect width='1' height='1'/><rect id='second' width='1' height='1'/>\
+    </g></svg>";
+    // Four tests, two previous sibling lookups, one parent lookup and one declaration.
+    for operations in [None, Some(8)] {
+        for bytes in [None, Some(4)] {
+            let tree = parse_with_css_limits(svg, operations, bytes).unwrap();
+            let Some(usvg::Node::Path(path)) = tree.node_by_id("second") else {
+                unreachable!()
+            };
+            assert_eq!(
+                path.fill().unwrap().paint(),
+                &usvg::Paint::Color(Color::new_rgb(0, 0, 255))
+            );
+        }
+    }
+}
+
 fn parse_with_max_depth(svg: &str, max_depth: u32) -> Result<usvg::Tree, usvg::Error> {
     let opt = usvg::Options {
         max_depth,
