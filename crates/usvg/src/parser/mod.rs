@@ -42,6 +42,9 @@ pub enum Error {
     /// The number of nodes exceeded the configured limit.
     ElementsLimitReached,
 
+    /// Text content exceeded a limit set in [Limits].
+    TextLimitReached,
+
     /// SVG doesn't have a valid size.
     ///
     /// Occurs when width and/or height are <= 0.
@@ -76,6 +79,9 @@ impl std::fmt::Display for Error {
             }
             Error::ElementsLimitReached => {
                 write!(f, "the maximum number of SVG nodes has been reached")
+            }
+            Error::TextLimitReached => {
+                write!(f, "the SVG text limit has been reached")
             }
             Error::InvalidSize => {
                 write!(f, "SVG has an invalid size")

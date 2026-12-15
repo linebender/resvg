@@ -78,6 +78,8 @@ fn parse<'input>(
 ) -> Result<Document<'input>, Error> {
     let mut doc = Document {
         max_nodes: opt.limits.max_nodes,
+        remaining_text: opt.limits.max_text_chars.unwrap_or(usize::MAX),
+        max_text_chars_per_element: opt.limits.max_text_chars_per_element.unwrap_or(usize::MAX),
         nodes: Vec::new(),
         attrs: Vec::new(),
         links: HashMap::new(),

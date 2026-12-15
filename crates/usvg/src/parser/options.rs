@@ -34,6 +34,8 @@ pub const DEFAULT_MAX_DEPTH: u32 = 1024;
 /// ```
 /// let mut opt = usvg::Options::default();
 /// opt.limits.max_nodes = Some(10_000);
+/// opt.limits.max_text_chars = Some(100_000);
+/// opt.limits.max_text_chars_per_element = Some(20_000);
 /// ```
 #[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
@@ -44,6 +46,23 @@ pub struct Limits {
     /// Exceeding this limit returns [`crate::Error::ElementsLimitReached`].
     /// This does not limit the initial XML parse or relax built-in limits.
     pub max_nodes: Option<usize>,
+
+    /// Maximum number of Unicode scalar values collected across all `<text>` elements.
+    ///
+    /// Counts decoded text before SVG whitespace processing, including every
+    /// copy made by `<use>` or `<tref>`. Text outside SVG text content counts
+    /// only when imported by a `<tref>`.
+    ///
+    /// Both text limits apply while building the SVG tree. They do not bound
+    /// XML parsing, reference lookup or rendering work. Exceeding either limit
+    /// returns [`crate::Error::TextLimitReached`].
+    pub max_text_chars: Option<usize>,
+
+    /// Like [`Self::max_text_chars`], but for each `<text>` element separately.
+    ///
+    /// Spans, links and text paths share their enclosing element's limit.
+    /// This limit can be set independently of the document limit.
+    pub max_text_chars_per_element: Option<usize>,
 }
 
 /// Processing options.

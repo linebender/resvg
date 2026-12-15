@@ -30,9 +30,23 @@ pub(crate) fn parse_svg_text_element<'input>(
         }
     };
 
-    parse_svg_text_element_impl(parent, parent_id, style_sheet, space, doc)?;
+    let available = doc.remaining_text.min(doc.max_text_chars_per_element);
+    let mut remaining = available;
+    parse_svg_text_element_impl(parent, parent_id, style_sheet, space, &mut remaining, doc)?;
+    if doc.remaining_text != usize::MAX {
+        doc.remaining_text -= available - remaining;
+    }
 
     trim_text_nodes(parent_id, space, doc);
+    Ok(())
+}
+
+fn count_text(text: &str, remaining: &mut usize) -> Result<(), Error> {
+    if *remaining != usize::MAX {
+        // Stop at the first scalar past the limit.
+        let len = text.chars().take(*remaining + 1).count();
+        *remaining = remaining.checked_sub(len).ok_or(Error::TextLimitReached)?;
+    }
     Ok(())
 }
 
@@ -41,11 +55,14 @@ fn parse_svg_text_element_impl<'input>(
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
     space: XmlSpace,
+    remaining: &mut usize,
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
     for node in parent.children() {
         if node.is_text() {
-            let text = trim_text(node.text().unwrap(), space);
+            let text = node.text().unwrap();
+            count_text(text, remaining)?;
+            let text = trim_text(text, space);
             doc.append(parent_id, NodeKind::Text(text))?;
             continue;
         }
@@ -86,20 +103,33 @@ fn parse_svg_text_element_impl<'input>(
                 .or_else(|| node.attribute("href"));
 
             if let Some(href) = link_value {
-                if let Some(text) = resolve_tref_text(node.document(), href) {
-                    let text = trim_text(&text, space);
-                    doc.append(node_id, NodeKind::Text(text))?;
+                if let Some(target) = resolve_tref(node.document(), href) {
+                    let mut text = String::new();
+                    // Include text inside nested markup. Check each piece
+                    // before copying it into the replacement span.
+                    for child in target.descendants().filter(|n| n.is_text()) {
+                        let part = child.text().unwrap();
+                        count_text(part, remaining)?;
+                        text.push_str(part);
+                    }
+                    if !text.is_empty() {
+                        let text = trim_text(&text, space);
+                        doc.append(node_id, NodeKind::Text(text))?;
+                    }
                 }
             }
         } else {
-            parse_svg_text_element_impl(node, node_id, style_sheet, space, doc)?;
+            parse_svg_text_element_impl(node, node_id, style_sheet, space, remaining, doc)?;
         }
     }
 
     Ok(())
 }
 
-fn resolve_tref_text(xml: &roxmltree::Document, href: &str) -> Option<String> {
+fn resolve_tref<'a, 'input>(
+    xml: &'a roxmltree::Document<'input>,
+    href: &str,
+) -> Option<roxmltree::Node<'a, 'input>> {
     let id = svgtypes::IRI::from_str(href).ok()?.0;
 
     // Find linked element in the original tree.
@@ -108,19 +138,7 @@ fn resolve_tref_text(xml: &roxmltree::Document, href: &str) -> Option<String> {
     // `tref` should be linked to an SVG element.
     super::parse::parse_tag_name(node)?;
 
-    // 'All character data within the referenced element, including character data enclosed
-    // within additional markup, will be rendered.'
-    //
-    // So we don't care about attributes and everything. Just collecting text nodes data.
-    //
-    // Note: we have to filter nodes by `is_text()` first since `text()` will look up
-    // for text nodes in element children therefore we will get duplicates.
-    let text: String = node
-        .descendants()
-        .filter(|n| n.is_text())
-        .filter_map(|n| n.text())
-        .collect();
-    if text.is_empty() { None } else { Some(text) }
+    Some(node)
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
