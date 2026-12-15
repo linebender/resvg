@@ -3,9 +3,8 @@
 
 #![allow(clippy::comparison_chain)]
 
-use roxmltree::Error;
-
 use super::{AId, Document, EId, NodeId, NodeKind, SvgNode};
+use crate::Error;
 
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
 
@@ -47,7 +46,7 @@ fn parse_svg_text_element_impl<'input>(
     for node in parent.children() {
         if node.is_text() {
             let text = trim_text(node.text().unwrap(), space);
-            doc.append(parent_id, NodeKind::Text(text));
+            doc.append(parent_id, NodeKind::Text(text))?;
             continue;
         }
 
@@ -89,7 +88,7 @@ fn parse_svg_text_element_impl<'input>(
             if let Some(href) = link_value {
                 if let Some(text) = resolve_tref_text(node.document(), href) {
                     let text = trim_text(&text, space);
-                    doc.append(node_id, NodeKind::Text(text));
+                    doc.append(node_id, NodeKind::Text(text))?;
                 }
             }
         } else {

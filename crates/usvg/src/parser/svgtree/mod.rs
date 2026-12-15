@@ -22,6 +22,7 @@ pub use names::{AId, EId};
 /// Contains only element and text nodes.
 /// Text nodes are present only inside the `text` element.
 pub struct Document<'input> {
+    max_nodes: Option<usize>,
     nodes: Vec<NodeData>,
     attrs: Vec<Attribute<'input>>,
     links: HashMap<String, NodeId>,
