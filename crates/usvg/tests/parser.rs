@@ -887,3 +887,24 @@ fn markers_do_not_extend_bounding_boxes() {
         path.abs_stroke_bounding_box()
     );
 }
+
+#[test]
+fn explicit_overflow_clips_nested_svg_without_width_or_height() {
+    for overflow in ["hidden", "clip", "scroll", "visible"] {
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>
+            <svg x='10' viewBox='0 0 100 100' overflow='{overflow}'>
+                <rect width='150' height='50'/>
+            </svg>
+        </svg>"
+        );
+        let tree =
+            usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+                .unwrap();
+        assert_eq!(
+            tree.clip_paths().len(),
+            usize::from(overflow != "visible"),
+            "{overflow}"
+        );
+    }
+}
