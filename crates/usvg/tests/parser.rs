@@ -735,6 +735,233 @@ fn resolve_fr_from_referenced_radial_gradient() {
     assert_eq!(rg.fr().get(), 25.0);
 }
 
+fn parse_with_max_nodes(svg: &str, max_nodes: usize) -> Result<usvg::Tree, usvg::Error> {
+    let mut opt = usvg::Options::default();
+    opt.limits.max_nodes = Some(max_nodes);
+    usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default())
+}
+
+#[test]
+fn max_nodes_counts_expanded_elements_and_text() {
+    for (svg, count) in [
+        ("<svg/>", 1),
+        ("<svg><text>x</text></svg>", 3),
+        (
+            "<svg><g id='a'>x</g><text><tref href='#a'/></text></svg>",
+            5,
+        ),
+        ("<svg><defs><g id='a'/></defs><use href='#a'/></svg>", 5),
+    ] {
+        assert!(parse_with_max_nodes(svg, count).is_ok(), "{svg}");
+        assert!(
+            matches!(
+                parse_with_max_nodes(svg, count - 1),
+                Err(usvg::Error::ElementsLimitReached)
+            ),
+            "{svg}"
+        );
+    }
+}
+
+#[test]
+fn max_nodes_counts_each_use_instance() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <defs><g id='shape'><rect width='1' height='1'/><circle r='1'/></g></defs>\
+        <use href='#shape'/><use href='#shape' x='2'/>\
+    </svg>";
+
+    // The root and definitions count as five nodes. Each use adds itself and three copies.
+    assert!(parse_with_max_nodes(svg, 13).is_ok());
+    assert!(matches!(
+        parse_with_max_nodes(svg, 12),
+        Err(usvg::Error::ElementsLimitReached)
+    ));
+}
+
+#[test]
+fn max_nodes_can_be_disabled() {
+    let svg = "<svg><rect id='r' width='1' height='1'/></svg>";
+    let mut opt = usvg::Options::default();
+    let resolvers = usvg::Resolvers::default();
+    assert_eq!(opt.limits.max_nodes, None);
+
+    opt.limits.max_nodes = Some(1);
+    assert!(matches!(
+        usvg::Tree::from_str(svg, &opt, &resolvers),
+        Err(usvg::Error::ElementsLimitReached)
+    ));
+
+    opt.limits.max_nodes = None;
+    let tree = usvg::Tree::from_str(svg, &opt, &resolvers).unwrap();
+    assert!(tree.node_by_id("r").is_some());
+}
+
+#[test]
+fn max_nodes_applies_to_preparsed_and_nested_documents() {
+    let xml = usvg::roxmltree::Document::parse("<svg><g/></svg>").unwrap();
+    let data = xml.input_text().as_bytes();
+    let mut opt = usvg::Options::default();
+    let resolvers = usvg::Resolvers::default();
+
+    opt.limits.max_nodes = Some(2);
+    assert!(usvg::Tree::from_xmltree(&xml, &opt, &resolvers).is_ok());
+    assert!(usvg::Tree::from_data_nested(data, &opt, &resolvers).is_ok());
+
+    opt.limits.max_nodes = Some(1);
+    assert!(matches!(
+        usvg::Tree::from_xmltree(&xml, &opt, &resolvers),
+        Err(usvg::Error::ElementsLimitReached)
+    ));
+    assert!(matches!(
+        usvg::Tree::from_data_nested(data, &opt, &resolvers),
+        Err(usvg::Error::ElementsLimitReached)
+    ));
+}
+
+#[test]
+fn max_nodes_applies_separately_to_nested_svg_images() {
+    // Three nodes in the parent and four in the embedded SVG.
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <rect id='sibling' width='1' height='1'/>\
+        <image id='nested' width='1' height='1' href=\"data:image/svg+xml,\
+            %3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'%3E\
+            %3Cg%3E%3Cg%3E%3Crect width='1' height='1'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\"/>\
+    </svg>";
+
+    let tree = parse_with_max_nodes(svg, 4).unwrap();
+    assert!(tree.node_by_id("sibling").is_some());
+    assert!(tree.node_by_id("nested").is_some());
+
+    let tree = parse_with_max_nodes(svg, 3).unwrap();
+    assert!(tree.node_by_id("sibling").is_some());
+    assert!(tree.node_by_id("nested").is_none());
+}
+
+fn parse_with_resource_limit(svg: &str, max: Option<usize>) -> Result<usvg::Tree, usvg::Error> {
+    let mut opt = usvg::Options::default();
+    opt.limits.max_resource_instances = max;
+    usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default())
+}
+
+#[track_caller]
+fn assert_resource_count(svg: &str, count: usize) -> usvg::Tree {
+    let tree = parse_with_resource_limit(svg, Some(count)).unwrap();
+    assert!(tree.root().has_children());
+    assert!(matches!(
+        parse_with_resource_limit(svg, Some(count - 1)),
+        Err(usvg::Error::ResourceLimitReached)
+    ));
+    tree
+}
+
+#[test]
+fn max_resource_instances_counts_nested_markers_and_shared_resources() {
+    // Two outer placements, each with a marker on its line.
+    let markers = "<svg><defs>\
+        <marker id='dot'><circle r='1'/></marker>\
+        <marker id='line'><path d='M0 0L1 1' marker-end='url(#dot)'/></marker>\
+        </defs><path d='M0 0L1 1L2 2' marker-start='url(#line)' marker-mid='url(#line)'/>\
+    </svg>";
+    assert_resource_count(markers, 4);
+
+    // Both rectangles visit the same mask and clip path.
+    let resources = "<svg><defs>\
+        <mask id='m' maskUnits='userSpaceOnUse'><rect width='2' height='2'/></mask>\
+        <clipPath id='c'><circle r='1'/></clipPath>\
+        </defs><rect width='2' height='2' mask='url(#m)' clip-path='url(#c)'/>\
+        <rect width='2' height='2' mask='url(#m)' clip-path='url(#c)'/>\
+    </svg>";
+    assert_resource_count(resources, 4);
+}
+
+#[test]
+fn max_resource_instances_combines_placements_masks_and_clip_paths() {
+    let svg = "<svg><defs>\
+        <marker id='m'><circle r='1'/></marker>\
+        <mask id='a' maskUnits='userSpaceOnUse'><rect width='10' height='10'/></mask>\
+        <clipPath id='b'><rect width='10' height='10'/></clipPath>\
+        </defs><path d='M1 1L2 2L3 1L4 2' stroke='red' marker-start='url(#m)' \
+        marker-mid='url(#m)' marker-end='url(#m)' mask='url(#a)' clip-path='url(#b)'/>\
+    </svg>";
+
+    // Start, two middle placements, end, one mask and one clip path.
+    assert_resource_count(svg, 6);
+    let unlimited = parse_with_resource_limit(svg, None).unwrap();
+    assert!(unlimited.root().has_children());
+}
+
+#[test]
+fn max_resource_instances_counts_only_visited_masks() {
+    let svg = "<svg><defs>\
+        <mask id='a' maskUnits='userSpaceOnUse'><rect width='5' height='5'/></mask>\
+        <mask id='b' maskUnits='userSpaceOnUse' mask='url(#a)'><rect width='5' height='5'/></mask>\
+        </defs><rect width='2' height='2' mask='url(#b)'/>\
+        <rect width='2' height='2' mask='url(#b)'/></svg>";
+
+    // The first rectangle visits b and a. The second gets b from the cache.
+    let tree = assert_resource_count(svg, 3);
+    assert_eq!(tree.root().children().len(), 2);
+}
+
+#[test]
+fn max_resource_instances_counts_only_visited_clip_paths() {
+    let svg = "<svg><defs>\
+        <clipPath id='a'><rect width='5' height='5'/></clipPath>\
+        <clipPath id='b' clip-path='url(#a)'><rect width='5' height='5'/></clipPath>\
+        </defs><rect width='2' height='2' clip-path='url(#b)'/>\
+        <rect width='2' height='2' clip-path='url(#b)'/></svg>";
+
+    let tree = assert_resource_count(svg, 3);
+    assert_eq!(tree.root().children().len(), 2);
+}
+
+#[test]
+fn max_resource_instances_zero_allows_unused_definitions() {
+    // The path has no middle vertex at which to place a marker.
+    let svg = "<svg><defs><marker id='m'><circle r='1'/></marker>\
+        <clipPath id='c'><circle r='1'/></clipPath></defs>\
+        <path d='M1 1L2 2' stroke='red' marker-mid='url(#m)'/>\
+        <rect id='keep' width='1' height='1'/></svg>";
+    let tree = parse_with_resource_limit(svg, Some(0)).unwrap();
+    assert!(tree.node_by_id("keep").is_some());
+}
+
+#[test]
+fn max_resource_instances_counts_an_empty_clip_path_even_when_skipped() {
+    let svg = "<svg><defs><clipPath id='empty'/></defs>\
+        <rect id='keep' width='2' height='2'/>\
+        <rect id='clipped' width='2' height='2' clip-path='url(#empty)'/></svg>";
+    let tree = assert_resource_count(svg, 1);
+    assert!(tree.node_by_id("keep").is_some());
+    assert!(tree.node_by_id("clipped").is_none());
+}
+
+#[test]
+fn max_resource_instances_applies_separately_to_nested_svg_images() {
+    let svg = |count| {
+        let rect = "%3Crect width='1' height='1' clip-path='url(%23inner)'/%3E";
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg'>\
+                <defs><clipPath id='outer'><circle r='2'/></clipPath></defs>\
+                <rect id='keep' width='1' height='1' clip-path='url(#outer)'/>\
+                <image id='nested' width='1' height='1' href=\"data:image/svg+xml,\
+                    %3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'%3E\
+                    %3Cdefs%3E%3CclipPath id='inner'%3E%3Ccircle r='1'/%3E%3C/clipPath%3E%3C/defs%3E\
+                    {}%3C/svg%3E\"/>\
+            </svg>",
+            rect.repeat(count)
+        )
+    };
+
+    let tree = parse_with_resource_limit(&svg(1), Some(1)).unwrap();
+    assert!(tree.node_by_id("keep").is_some());
+    assert!(tree.node_by_id("nested").is_some());
+
+    let tree = parse_with_resource_limit(&svg(2), Some(1)).unwrap();
+    assert!(tree.node_by_id("keep").is_some());
+    assert!(tree.node_by_id("nested").is_none());
+}
+
 fn parse_with_max_depth(svg: &str, max_depth: u32) -> Result<usvg::Tree, usvg::Error> {
     let opt = usvg::Options {
         max_depth,

@@ -44,6 +44,10 @@ pub struct Cache<'a> {
     pub filters: HashMap<String, Arc<filter::Filter>>,
     pub paint: HashMap<String, Paint>,
 
+    // Some(0) is still valid. None records an overrun even if a converter
+    // handles it like an invalid resource and skips the affected element.
+    remaining_resources: Option<usize>,
+
     /// Generated IDs must not collide with the IDs of this document's elements.
     svg_doc: &'a svgtree::Document<'a>,
 
@@ -59,7 +63,7 @@ pub struct Cache<'a> {
 }
 
 impl<'a> Cache<'a> {
-    pub(crate) fn new(svg_doc: &'a svgtree::Document<'a>) -> Self {
+    fn new(svg_doc: &'a svgtree::Document<'a>, opt: &Options) -> Self {
         Self {
             #[cfg(feature = "text")]
             fonts: crate::text::cache::FontCache::default(),
@@ -68,6 +72,7 @@ impl<'a> Cache<'a> {
             masks: HashMap::new(),
             filters: HashMap::new(),
             paint: HashMap::new(),
+            remaining_resources: Some(opt.limits.max_resource_instances.unwrap_or(usize::MAX)),
 
             svg_doc,
             linear_gradient_index: 0,
@@ -79,6 +84,15 @@ impl<'a> Cache<'a> {
             filter_index: 0,
             image_index: 0,
         }
+    }
+
+    pub(super) fn use_resource(&mut self) -> Option<()> {
+        self.remaining_resources = self.remaining_resources?.checked_sub(1);
+        self.remaining_resources.map(|_| ())
+    }
+
+    pub(super) fn resource_limit_exceeded(&self) -> bool {
+        self.remaining_resources.is_none()
     }
 
     // TODO: macros?
@@ -281,6 +295,7 @@ impl SvgColorExt for svgtypes::Color {
 ///
 /// - If `Document` doesn't have an SVG node - returns an empty tree.
 /// - If `Document` doesn't have a valid size - returns `Error::InvalidSize`.
+/// - Exceeding the resource instance limit returns `Error::ResourceLimitReached`.
 pub(crate) fn convert_doc(
     svg_doc: &svgtree::Document,
     opt: &Options,
@@ -333,7 +348,7 @@ pub(crate) fn convert_doc(
         resolvers,
     };
 
-    let mut cache = Cache::new(svg_doc);
+    let mut cache = Cache::new(svg_doc, opt);
 
     // The root transform wraps the viewBox mapping, so its origin is resolved
     // against the viewport rather than the viewBox.
@@ -358,6 +373,10 @@ pub(crate) fn convert_doc(
         g.abs_transform = root_ts;
         convert_children(svg_doc.root(), &state, &mut cache, &mut g);
         tree.root.children.push(Node::Group(Box::new(g)));
+    }
+
+    if cache.resource_limit_exceeded() {
+        return Err(Error::ResourceLimitReached);
     }
 
     // Clear cache to make sure that all `Arc<T>` objects have a single strong reference.
@@ -509,6 +528,9 @@ pub(crate) fn convert_children(
     parent: &mut Group,
 ) {
     for node in parent_node.children() {
+        if cache.resource_limit_exceeded() {
+            break;
+        }
         convert_element(node, state, cache, parent);
     }
 }
@@ -608,6 +630,10 @@ pub(crate) fn convert_clip_path_elements(
     parent: &mut Group,
 ) {
     for node in clip_node.children() {
+        if cache.resource_limit_exceeded() {
+            break;
+        }
+
         let tag_name = match node.tag_name() {
             Some(v) => v,
             None => continue,

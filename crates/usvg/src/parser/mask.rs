@@ -23,6 +23,7 @@ pub(crate) fn convert(
     if node.tag_name() != Some(EId::Mask) {
         return None;
     }
+    cache.use_resource()?;
 
     let units = node
         .attribute(AId::MaskUnits)

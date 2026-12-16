@@ -26,6 +26,38 @@ impl FontResolver for NoFonts {
 /// The default nesting limit when parsing.
 pub const DEFAULT_MAX_DEPTH: u32 = 1024;
 
+/// Optional limits on the work of parsing one SVG document.
+///
+/// Each nested SVG image inherits these settings and starts a fresh count.
+/// Leaving a field unset preserves the parser's built-in limits.
+///
+/// ```
+/// let mut opt = usvg::Options::default();
+/// opt.limits.max_nodes = Some(10_000);
+/// opt.limits.max_resource_instances = Some(1_000);
+/// ```
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct Limits {
+    /// Maximum number of elements and text nodes in the intermediate SVG tree.
+    ///
+    /// Includes the root `<svg>`, definitions and every copy made by `<use>`.
+    /// Exceeding this limit returns [`crate::Error::ElementsLimitReached`].
+    /// This does not limit the initial XML parse or relax built-in limits.
+    pub max_nodes: Option<usize>,
+
+    /// Maximum combined number of marker placements, mask references and
+    /// clip path references processed while converting one SVG document.
+    ///
+    /// Each marker placement counts separately. Each visit to a mask or clip
+    /// path counts once, including cache hits. Reusing a cached resource
+    /// skips its descendants, so they are counted only when visited.
+    ///
+    /// Exceeding this limit returns [`crate::Error::ResourceLimitReached`].
+    /// The limit does not bound path preparation or later rendering work.
+    pub max_resource_instances: Option<usize>,
+}
+
 /// Processing options.
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -101,6 +133,9 @@ pub struct Options {
     /// The maximum nesting allowed while parsing. If this limit is exceeded,
     /// the parser will return an error.
     pub max_depth: u32,
+
+    /// Additional per-document limits. All are disabled by default.
+    pub limits: Limits,
 }
 
 impl Default for Options {
@@ -118,6 +153,7 @@ impl Default for Options {
             default_size: Size::from_wh(100.0, 100.0).unwrap(),
             style_sheet: None,
             max_depth: DEFAULT_MAX_DEPTH,
+            limits: Limits::default(),
         }
     }
 }
