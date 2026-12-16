@@ -433,6 +433,7 @@ fn process(args: Args) -> Result<(), String> {
         default_size: usvg::Size::from_wh(args.default_width as f32, args.default_height as f32)
             .unwrap(),
         max_depth: usvg::DEFAULT_MAX_DEPTH,
+        limits: usvg::Limits::default(),
         style_sheet,
     };
 
