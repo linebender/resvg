@@ -758,6 +758,60 @@ fn max_depth_limits_nesting() {
     ));
 }
 
+#[track_caller]
+fn assert_text_depth(svg: &str, depth: u32) {
+    assert!(parse_with_max_depth(svg, depth).is_ok());
+    assert!(matches!(
+        parse_with_max_depth(svg, depth - 1),
+        Err(usvg::Error::ParsingFailed(
+            roxmltree::Error::NodesLimitReached
+        ))
+    ));
+}
+
+#[test]
+fn max_depth_counts_text_elements_but_not_character_data() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <text><tspan><a>X</a></tspan></text>\
+    </svg>";
+    assert_text_depth(svg, 3);
+}
+
+#[test]
+fn max_depth_counts_text_path() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <path id='p' d='M0 0L100 0'/>\
+        <text><textPath href='#p'>X</textPath></text>\
+    </svg>";
+    assert_text_depth(svg, 2);
+}
+
+#[test]
+fn max_depth_counts_tref() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <text id='label'>X</text>\
+        <text><tref href='#label'/></text>\
+    </svg>";
+    assert_text_depth(svg, 2);
+}
+
+#[test]
+fn max_depth_allows_sibling_spans_at_the_limit() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <text><tspan>A</tspan><tspan>B</tspan></text>\
+    </svg>";
+    assert_text_depth(svg, 2);
+}
+
+#[test]
+fn max_depth_counts_text_inside_use() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <defs><text id='t'><tspan>X</tspan></text></defs>\
+        <use href='#t'/>\
+    </svg>";
+    assert_text_depth(svg, 4);
+}
+
 #[test]
 fn max_depth_counts_use_instances() {
     let without_use = "<svg xmlns='http://www.w3.org/2000/svg'>\

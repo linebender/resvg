@@ -13,6 +13,7 @@ pub(crate) fn parse_svg_text_element<'input>(
     parent: roxmltree::Node<'_, 'input>,
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
+    remaining_depth: u32,
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
     debug_assert_eq!(parent.tag_name().name(), "text");
@@ -31,7 +32,7 @@ pub(crate) fn parse_svg_text_element<'input>(
         }
     };
 
-    parse_svg_text_element_impl(parent, parent_id, style_sheet, space, doc)?;
+    parse_svg_text_element_impl(parent, parent_id, style_sheet, space, remaining_depth, doc)?;
 
     trim_text_nodes(parent_id, space, doc);
     Ok(())
@@ -42,6 +43,7 @@ fn parse_svg_text_element_impl<'input>(
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
     space: XmlSpace,
+    remaining_depth: u32,
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
     for node in parent.children() {
@@ -70,6 +72,10 @@ fn parse_svg_text_element_impl<'input>(
             continue;
         }
 
+        let child_depth = remaining_depth
+            .checked_sub(1)
+            .ok_or(Error::NodesLimitReached)?;
+
         // We are converting `tref` into `tspan` to simplify later use.
         let mut is_tref = false;
         if tag_name == EId::Tref {
@@ -93,7 +99,7 @@ fn parse_svg_text_element_impl<'input>(
                 }
             }
         } else {
-            parse_svg_text_element_impl(node, node_id, style_sheet, space, doc)?;
+            parse_svg_text_element_impl(node, node_id, style_sheet, space, child_depth, doc)?;
         }
     }
 
