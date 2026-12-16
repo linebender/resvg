@@ -597,6 +597,7 @@ fn parse_args() -> Result<Args, String> {
         image_rendering: args.image_rendering,
         default_size,
         max_depth: DEFAULT_MAX_DEPTH,
+        limits: usvg::Limits::default(),
         style_sheet,
     };
 

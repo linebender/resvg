@@ -3,11 +3,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use roxmltree::Error;
 use simplecss::Declaration;
 use svgtypes::FontShorthand;
 
 use super::{AId, Attribute, Document, EId, NodeData, NodeId, NodeKind, ShortRange, SvgNode};
+use crate::{Error, Options};
 
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
@@ -17,13 +17,22 @@ impl<'input> Document<'input> {
     /// Parses a [`Document`] from a [`roxmltree::Document`].
     pub fn parse_tree(
         xml: &roxmltree::Document<'input>,
-        injected_stylesheet: Option<&'input str>,
-        max_depth: u32,
+        opt: &'input Options,
     ) -> Result<Document<'input>, Error> {
-        parse(xml, injected_stylesheet, max_depth)
+        parse(xml, opt)
     }
 
-    pub(crate) fn append(&mut self, parent_id: NodeId, kind: NodeKind) -> NodeId {
+    fn check_node_limit(&self) -> Result<(), Error> {
+        // The synthetic document root takes one slot, so the current length
+        // is the number of SVG nodes we would have after appending.
+        if self.max_nodes.is_some_and(|max| self.nodes.len() > max) {
+            return Err(Error::ElementsLimitReached);
+        }
+        Ok(())
+    }
+
+    pub(super) fn append(&mut self, parent_id: NodeId, kind: NodeKind) -> Result<NodeId, Error> {
+        self.check_node_limit()?;
         let new_child_id = NodeId::from(self.nodes.len());
         self.nodes.push(NodeData {
             parent: Some(parent_id),
@@ -46,7 +55,7 @@ impl<'input> Document<'input> {
             },
         );
 
-        new_child_id
+        Ok(new_child_id)
     }
 
     fn append_attribute(
@@ -65,10 +74,12 @@ impl<'input> Document<'input> {
 
 fn parse<'input>(
     xml: &roxmltree::Document<'input>,
-    injected_stylesheet: Option<&'input str>,
-    max_depth: u32,
+    opt: &'input Options,
 ) -> Result<Document<'input>, Error> {
     let mut doc = Document {
+        max_nodes: opt.limits.max_nodes,
+        remaining_text: opt.limits.max_text_chars.unwrap_or(usize::MAX),
+        max_text_chars_per_element: opt.limits.max_text_chars_per_element.unwrap_or(usize::MAX),
         nodes: Vec::new(),
         attrs: Vec::new(),
         links: HashMap::new(),
@@ -92,7 +103,7 @@ fn parse<'input>(
     });
 
     let style_texts = style_texts(xml);
-    let style_sheet = resolve_css(&style_texts, injected_stylesheet);
+    let style_sheet = resolve_css(&style_texts, opt.style_sheet.as_deref());
 
     parse_xml_node_children(
         xml.root(),
@@ -101,7 +112,7 @@ fn parse<'input>(
         &style_sheet,
         false,
         0,
-        max_depth,
+        opt.max_depth,
         &mut doc,
         &id_map,
     )?;
@@ -110,10 +121,10 @@ fn parse<'input>(
     match doc.root().first_element_child() {
         Some(child) => {
             if child.tag_name() != Some(EId::Svg) {
-                return Err(roxmltree::Error::NoRootNode);
+                return Err(roxmltree::Error::NoRootNode.into());
             }
         }
-        None => return Err(roxmltree::Error::NoRootNode),
+        None => return Err(roxmltree::Error::NoRootNode.into()),
     }
 
     let mut links = HashMap::new();
@@ -181,7 +192,7 @@ fn parse_xml_node<'input>(
     id_map: &HashMap<&str, roxmltree::Node<'_, 'input>>,
 ) -> Result<(), Error> {
     if depth > max_depth {
-        return Err(Error::NodesLimitReached);
+        return Err(roxmltree::Error::NodesLimitReached.into());
     }
 
     let mut tag_name = match parse_tag_name(node) {
@@ -238,6 +249,8 @@ pub(crate) fn parse_svg_element<'input>(
     ignore_ids: bool,
     doc: &mut Document<'input>,
 ) -> Result<NodeId, Error> {
+    // Avoid resolving attributes and CSS for an element that cannot fit.
+    doc.check_node_limit()?;
     let attrs_start_idx = doc.attrs.len();
     let mut href_idx: Option<usize> = None;
 
@@ -385,18 +398,16 @@ pub(crate) fn parse_svg_element<'input>(
     }
 
     if doc.nodes.len() > 1_000_000 {
-        return Err(Error::NodesLimitReached);
+        return Err(roxmltree::Error::NodesLimitReached.into());
     }
 
-    let node_id = doc.append(
+    doc.append(
         parent_id,
         NodeKind::Element {
             tag_name,
             attributes: ShortRange::new(attrs_start_idx as u32, doc.attrs.len() as u32),
         },
-    );
-
-    Ok(node_id)
+    )
 }
 
 fn write_declarations<'a, 'input>(

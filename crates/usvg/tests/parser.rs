@@ -735,6 +735,194 @@ fn resolve_fr_from_referenced_radial_gradient() {
     assert_eq!(rg.fr().get(), 25.0);
 }
 
+fn parse_with_max_nodes(svg: &str, max_nodes: usize) -> Result<usvg::Tree, usvg::Error> {
+    let mut opt = usvg::Options::default();
+    opt.limits.max_nodes = Some(max_nodes);
+    usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default())
+}
+
+#[test]
+fn max_nodes_counts_expanded_elements_and_text() {
+    for (svg, count) in [
+        ("<svg/>", 1),
+        ("<svg><text>x</text></svg>", 3),
+        (
+            "<svg><g id='a'>x</g><text><tref href='#a'/></text></svg>",
+            5,
+        ),
+        ("<svg><defs><g id='a'/></defs><use href='#a'/></svg>", 5),
+    ] {
+        assert!(parse_with_max_nodes(svg, count).is_ok(), "{svg}");
+        assert!(
+            matches!(
+                parse_with_max_nodes(svg, count - 1),
+                Err(usvg::Error::ElementsLimitReached)
+            ),
+            "{svg}"
+        );
+    }
+}
+
+#[test]
+fn max_nodes_counts_each_use_instance() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <defs><g id='shape'><rect width='1' height='1'/><circle r='1'/></g></defs>\
+        <use href='#shape'/><use href='#shape' x='2'/>\
+    </svg>";
+
+    // The root and definitions count as five nodes. Each use adds itself and three copies.
+    assert!(parse_with_max_nodes(svg, 13).is_ok());
+    assert!(matches!(
+        parse_with_max_nodes(svg, 12),
+        Err(usvg::Error::ElementsLimitReached)
+    ));
+}
+
+#[test]
+fn max_nodes_can_be_disabled() {
+    let svg = "<svg><rect id='r' width='1' height='1'/></svg>";
+    let mut opt = usvg::Options::default();
+    let resolvers = usvg::Resolvers::default();
+    assert_eq!(opt.limits.max_nodes, None);
+
+    opt.limits.max_nodes = Some(1);
+    assert!(matches!(
+        usvg::Tree::from_str(svg, &opt, &resolvers),
+        Err(usvg::Error::ElementsLimitReached)
+    ));
+
+    opt.limits.max_nodes = None;
+    let tree = usvg::Tree::from_str(svg, &opt, &resolvers).unwrap();
+    assert!(tree.node_by_id("r").is_some());
+}
+
+#[test]
+fn max_nodes_applies_to_preparsed_and_nested_documents() {
+    let xml = usvg::roxmltree::Document::parse("<svg><g/></svg>").unwrap();
+    let data = xml.input_text().as_bytes();
+    let mut opt = usvg::Options::default();
+    let resolvers = usvg::Resolvers::default();
+
+    opt.limits.max_nodes = Some(2);
+    assert!(usvg::Tree::from_xmltree(&xml, &opt, &resolvers).is_ok());
+    assert!(usvg::Tree::from_data_nested(data, &opt, &resolvers).is_ok());
+
+    opt.limits.max_nodes = Some(1);
+    assert!(matches!(
+        usvg::Tree::from_xmltree(&xml, &opt, &resolvers),
+        Err(usvg::Error::ElementsLimitReached)
+    ));
+    assert!(matches!(
+        usvg::Tree::from_data_nested(data, &opt, &resolvers),
+        Err(usvg::Error::ElementsLimitReached)
+    ));
+}
+
+#[test]
+fn max_nodes_applies_separately_to_nested_svg_images() {
+    // Three nodes in the parent and four in the embedded SVG.
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <rect id='sibling' width='1' height='1'/>\
+        <image id='nested' width='1' height='1' href=\"data:image/svg+xml,\
+            %3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'%3E\
+            %3Cg%3E%3Cg%3E%3Crect width='1' height='1'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\"/>\
+    </svg>";
+
+    let tree = parse_with_max_nodes(svg, 4).unwrap();
+    assert!(tree.node_by_id("sibling").is_some());
+    assert!(tree.node_by_id("nested").is_some());
+
+    let tree = parse_with_max_nodes(svg, 3).unwrap();
+    assert!(tree.node_by_id("sibling").is_some());
+    assert!(tree.node_by_id("nested").is_none());
+}
+
+fn parse_with_text_limits(
+    svg: &str,
+    total: Option<usize>,
+    per_element: Option<usize>,
+) -> Result<usvg::Tree, usvg::Error> {
+    let mut opt = usvg::Options::default();
+    opt.limits.max_text_chars = total;
+    opt.limits.max_text_chars_per_element = per_element;
+    usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default())
+}
+
+#[track_caller]
+fn assert_text_char_count(svg: &str, count: usize) {
+    assert!(parse_with_text_limits(svg, Some(count), None).is_ok());
+    assert!(matches!(
+        parse_with_text_limits(svg, Some(count - 1), None),
+        Err(usvg::Error::TextLimitReached)
+    ));
+}
+
+#[test]
+fn max_text_chars_counts_scalars_before_trimming() {
+    let svg = "<svg><text> é<tspan>&#x1F600;</tspan><a> </a></text><text>Z</text></svg>";
+    // Two spaces, é and an emoji in the first element, then Z in the second.
+    assert!(parse_with_text_limits(svg, Some(5), Some(4)).is_ok());
+    assert!(matches!(
+        parse_with_text_limits(svg, Some(5), Some(3)),
+        Err(usvg::Error::TextLimitReached)
+    ));
+    assert!(matches!(
+        parse_with_text_limits(svg, Some(4), Some(4)),
+        Err(usvg::Error::TextLimitReached)
+    ));
+}
+
+#[test]
+fn max_text_chars_counts_tref_and_use_copies() {
+    let svg = "<svg><g id='a'>A<g>B</g></g>\
+        <text id='t'><tref href='#a'/><tref href='#a'/></text><use href='#t'/></svg>";
+    // Each tref copies AB. The use repeats the entire text element.
+    assert!(parse_with_text_limits(svg, None, None).is_ok());
+    assert_text_char_count(svg, 8);
+}
+
+#[test]
+fn max_text_chars_zero_allows_empty_and_missing_references() {
+    let svg = "<svg><g id='a'/><text><tref href='#a'/><tref href='#missing'/></text></svg>";
+    assert!(parse_with_text_limits(svg, Some(0), None).is_ok());
+    assert_text_char_count("<svg><text>x</text></svg>", 1);
+}
+
+#[test]
+fn max_text_chars_counts_spaces_before_collapsing() {
+    assert_text_char_count("<svg><text>A  B</text></svg>", 4);
+}
+
+#[test]
+fn max_text_chars_counts_tref_spaces_before_collapsing() {
+    let svg = "<svg><g id='a'>A  B</g><text><tref href='#a'/></text></svg>";
+    assert_text_char_count(svg, 4);
+}
+
+#[test]
+fn max_text_chars_per_element_works_without_a_document_limit() {
+    let siblings = "<svg><text>AB</text><text>CD</text></svg>";
+    let span = "<svg><text>AB<tspan>C</tspan></text></svg>";
+    assert!(parse_with_text_limits(siblings, None, Some(2)).is_ok());
+    assert!(parse_with_text_limits(span, None, Some(3)).is_ok());
+    assert!(matches!(
+        parse_with_text_limits(span, None, Some(2)),
+        Err(usvg::Error::TextLimitReached)
+    ));
+}
+
+#[test]
+fn max_text_chars_counts_combining_marks_separately() {
+    assert_text_char_count("<svg><text>e&#x301;</text></svg>", 2);
+}
+
+#[test]
+fn max_text_chars_counts_text_on_a_path() {
+    let svg = "<svg><path id='p' d='M0 0L100 0'/>\
+        <text>A<textPath href='#p'>BC</textPath></text></svg>";
+    assert_text_char_count(svg, 3);
+}
+
 fn parse_with_max_depth(svg: &str, max_depth: u32) -> Result<usvg::Tree, usvg::Error> {
     let opt = usvg::Options {
         max_depth,
