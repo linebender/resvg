@@ -1,13 +1,14 @@
 // Copyright 2021 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
-use roxmltree::Error;
 use simplecss::Declaration;
 use svgtypes::FontShorthand;
 
 use super::{AId, Attribute, Document, EId, NodeData, NodeId, NodeKind, ShortRange, SvgNode};
+use crate::{Error, Options};
 
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
@@ -17,13 +18,22 @@ impl<'input> Document<'input> {
     /// Parses a [`Document`] from a [`roxmltree::Document`].
     pub fn parse_tree(
         xml: &roxmltree::Document<'input>,
-        injected_stylesheet: Option<&'input str>,
-        max_depth: u32,
+        opt: &'input Options,
     ) -> Result<Document<'input>, Error> {
-        parse(xml, injected_stylesheet, max_depth)
+        parse(xml, opt)
     }
 
-    pub(crate) fn append(&mut self, parent_id: NodeId, kind: NodeKind) -> NodeId {
+    fn check_node_limit(&self) -> Result<(), Error> {
+        // The synthetic document root takes one slot, so the current length
+        // is the number of SVG nodes we would have after appending.
+        if self.max_nodes.is_some_and(|max| self.nodes.len() > max) {
+            return Err(Error::ElementsLimitReached);
+        }
+        Ok(())
+    }
+
+    pub(super) fn append(&mut self, parent_id: NodeId, kind: NodeKind) -> Result<NodeId, Error> {
+        self.check_node_limit()?;
         let new_child_id = NodeId::from(self.nodes.len());
         self.nodes.push(NodeData {
             parent: Some(parent_id),
@@ -46,7 +56,7 @@ impl<'input> Document<'input> {
             },
         );
 
-        new_child_id
+        Ok(new_child_id)
     }
 
     fn append_attribute(
@@ -65,10 +75,14 @@ impl<'input> Document<'input> {
 
 fn parse<'input>(
     xml: &roxmltree::Document<'input>,
-    injected_stylesheet: Option<&'input str>,
-    max_depth: u32,
+    opt: &'input Options,
 ) -> Result<Document<'input>, Error> {
     let mut doc = Document {
+        max_nodes: opt.limits.max_nodes,
+        css: CssBudget {
+            operations: opt.limits.max_css_operations,
+            value_bytes: opt.limits.max_css_value_bytes,
+        },
         nodes: Vec::new(),
         attrs: Vec::new(),
         links: HashMap::new(),
@@ -92,7 +106,7 @@ fn parse<'input>(
     });
 
     let style_texts = style_texts(xml);
-    let style_sheet = resolve_css(&style_texts, injected_stylesheet);
+    let style_sheet = resolve_css(&style_texts, opt.style_sheet.as_deref());
 
     parse_xml_node_children(
         xml.root(),
@@ -101,7 +115,7 @@ fn parse<'input>(
         &style_sheet,
         false,
         0,
-        max_depth,
+        opt.max_depth,
         &mut doc,
         &id_map,
     )?;
@@ -110,10 +124,10 @@ fn parse<'input>(
     match doc.root().first_element_child() {
         Some(child) => {
             if child.tag_name() != Some(EId::Svg) {
-                return Err(roxmltree::Error::NoRootNode);
+                return Err(roxmltree::Error::NoRootNode.into());
             }
         }
-        None => return Err(roxmltree::Error::NoRootNode),
+        None => return Err(roxmltree::Error::NoRootNode.into()),
     }
 
     let mut links = HashMap::new();
@@ -181,7 +195,7 @@ fn parse_xml_node<'input>(
     id_map: &HashMap<&str, roxmltree::Node<'_, 'input>>,
 ) -> Result<(), Error> {
     if depth > max_depth {
-        return Err(Error::NodesLimitReached);
+        return Err(roxmltree::Error::NodesLimitReached.into());
     }
 
     let mut tag_name = match parse_tag_name(node) {
@@ -238,6 +252,8 @@ pub(crate) fn parse_svg_element<'input>(
     ignore_ids: bool,
     doc: &mut Document<'input>,
 ) -> Result<NodeId, Error> {
+    // Avoid resolving attributes and CSS for an element that cannot fit.
+    doc.check_node_limit()?;
     let attrs_start_idx = doc.attrs.len();
     let mut href_idx: Option<usize> = None;
 
@@ -313,6 +329,8 @@ pub(crate) fn parse_svg_element<'input>(
         }
     }
 
+    // Keep the counters local while insert_attribute borrows the document.
+    let mut css = doc.css;
     let mut insert_attribute = |aid, value: roxmltree::StringStorage<'input>, important: bool| {
         // Check that attribute already exists.
         let idx = doc.attrs[attrs_start_idx..]
@@ -357,8 +375,9 @@ pub(crate) fn parse_svg_element<'input>(
 
     // Apply CSS.
     for rule in &style_sheet.rules {
-        if rule.selector.matches(&XmlNode(xml_node)) {
+        if css.matches(&rule.selector, xml_node)? {
             for declaration in &rule.declarations {
+                css.declaration(declaration)?;
                 write_declaration(
                     declaration,
                     roxmltree::StringStorage::new_owned,
@@ -374,39 +393,44 @@ pub(crate) fn parse_svg_element<'input>(
             roxmltree::StringStorage::Borrowed(value) => write_declarations(
                 value,
                 roxmltree::StringStorage::Borrowed,
+                &mut css,
                 &mut insert_attribute,
-            ),
+            )?,
             roxmltree::StringStorage::Owned(_) => write_declarations(
                 style.value(),
                 roxmltree::StringStorage::new_owned,
+                &mut css,
                 &mut insert_attribute,
-            ),
+            )?,
         }
     }
 
+    doc.css = css;
+
     if doc.nodes.len() > 1_000_000 {
-        return Err(Error::NodesLimitReached);
+        return Err(roxmltree::Error::NodesLimitReached.into());
     }
 
-    let node_id = doc.append(
+    doc.append(
         parent_id,
         NodeKind::Element {
             tag_name,
             attributes: ShortRange::new(attrs_start_idx as u32, doc.attrs.len() as u32),
         },
-    );
-
-    Ok(node_id)
+    )
 }
 
 fn write_declarations<'a, 'input>(
     text: &'a str,
     storage: fn(&'a str) -> roxmltree::StringStorage<'input>,
+    css: &mut CssBudget,
     insert: &mut impl FnMut(AId, roxmltree::StringStorage<'input>, bool),
-) {
+) -> Result<(), Error> {
     for declaration in simplecss::DeclarationTokenizer::from(text) {
+        css.declaration(&declaration)?;
         write_declaration(&declaration, storage, insert);
     }
+    Ok(())
 }
 
 fn write_declaration<'a, 'input>(
@@ -738,23 +762,79 @@ fn resolve_css<'a>(
     sheet
 }
 
-struct XmlNode<'a, 'input: 'a>(roxmltree::Node<'a, 'input>);
+#[derive(Clone, Copy)]
+pub(super) struct CssBudget {
+    operations: Option<usize>,
+    value_bytes: Option<usize>,
+}
 
-impl simplecss::Element for XmlNode<'_, '_> {
+impl CssBudget {
+    fn matches(
+        &mut self,
+        selector: &simplecss::Selector,
+        node: roxmltree::Node,
+    ) -> Result<bool, Error> {
+        let Some(operations) = &mut self.operations else {
+            // No traversal counter is needed for unrestricted or byte-only matching.
+            return Ok(selector.matches(&XmlNode {
+                node,
+                step: || Some(()),
+            }));
+        };
+
+        // simplecss returns a bool, so remember an overrun even if the
+        // interrupted traversal looks like an ordinary selector miss.
+        let remaining = Cell::new(Some(*operations));
+        let step = || {
+            let next = remaining.get()?.checked_sub(1);
+            remaining.set(next);
+            next.map(|_| ())
+        };
+        step().ok_or(Error::StyleLimitReached)?;
+        let matched = selector.matches(&XmlNode { node, step });
+        *operations = remaining.get().ok_or(Error::StyleLimitReached)?;
+        Ok(matched)
+    }
+
+    fn declaration(&mut self, declaration: &Declaration) -> Result<(), Error> {
+        if let Some(operations) = &mut self.operations {
+            *operations = operations.checked_sub(1).ok_or(Error::StyleLimitReached)?;
+        }
+        if let Some(bytes) = &mut self.value_bytes {
+            *bytes = bytes
+                .checked_sub(declaration.value.len())
+                .ok_or(Error::StyleLimitReached)?;
+        }
+        Ok(())
+    }
+}
+
+struct XmlNode<'a, 'input: 'a, F> {
+    node: roxmltree::Node<'a, 'input>,
+    step: F,
+}
+
+impl<F: Fn() -> Option<()> + Copy> simplecss::Element for XmlNode<'_, '_, F> {
     fn parent_element(&self) -> Option<Self> {
-        self.0.parent_element().map(XmlNode)
+        (self.step)()?;
+        self.node
+            .parent_element()
+            .map(|node| Self { node, ..*self })
     }
 
     fn prev_sibling_element(&self) -> Option<Self> {
-        self.0.prev_sibling_element().map(XmlNode)
+        (self.step)()?;
+        self.node
+            .prev_sibling_element()
+            .map(|node| Self { node, ..*self })
     }
 
     fn has_local_name(&self, local_name: &str) -> bool {
-        self.0.tag_name().name() == local_name
+        self.node.tag_name().name() == local_name
     }
 
     fn attribute_matches(&self, local_name: &str, operator: simplecss::AttributeOperator) -> bool {
-        match self.0.attribute(local_name) {
+        match self.node.attribute(local_name) {
             Some(value) => operator.matches(value),
             None => false,
         }
