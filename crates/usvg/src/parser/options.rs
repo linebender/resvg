@@ -26,6 +26,40 @@ impl FontResolver for NoFonts {
 /// The default nesting limit when parsing.
 pub const DEFAULT_MAX_DEPTH: u32 = 1024;
 
+/// Optional limits on the work of parsing one SVG document.
+///
+/// Each nested SVG image inherits these settings and starts a fresh count.
+/// Leaving a field unset preserves the parser's built-in limits.
+///
+/// ```
+/// let mut opt = usvg::Options::default();
+/// opt.limits.max_xml_bytes = Some(4 * 1024 * 1024);
+/// opt.limits.max_nodes = Some(10_000);
+/// ```
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct Limits {
+    /// Maximum byte length of the UTF-8 XML source for one SVG document.
+    ///
+    /// Counts the original markup, including whitespace and character references.
+    /// For SVGZ, counts the decompressed bytes. Input at the limit is allowed.
+    /// Exceeding it returns [`crate::Error::XmlSizeLimitReached`].
+    ///
+    /// SVGZ always has a built-in 1 GiB ceiling. When this field is unset or
+    /// at least 1 GiB, exceeding that ceiling still returns
+    /// [`crate::Error::SvgzDecompressionLimitReached`].
+    ///
+    /// This limits source length only. Parsing and rendering may use more memory.
+    pub max_xml_bytes: Option<usize>,
+
+    /// Maximum number of elements and text nodes in the intermediate SVG tree.
+    ///
+    /// Includes the root `<svg>`, definitions and every copy made by `<use>`.
+    /// Exceeding this limit returns [`crate::Error::ElementsLimitReached`].
+    /// This does not limit the initial XML parse or relax built-in limits.
+    pub max_nodes: Option<usize>,
+}
+
 /// Processing options.
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -101,6 +135,9 @@ pub struct Options {
     /// The maximum nesting allowed while parsing. If this limit is exceeded,
     /// the parser will return an error.
     pub max_depth: u32,
+
+    /// Additional per-document limits. All are disabled by default.
+    pub limits: Limits,
 }
 
 impl Default for Options {
@@ -118,6 +155,7 @@ impl Default for Options {
             default_size: Size::from_wh(100.0, 100.0).unwrap(),
             style_sheet: None,
             max_depth: DEFAULT_MAX_DEPTH,
+            limits: Limits::default(),
         }
     }
 }

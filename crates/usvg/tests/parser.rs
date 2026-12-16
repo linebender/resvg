@@ -735,6 +735,260 @@ fn resolve_fr_from_referenced_radial_gradient() {
     assert_eq!(rg.fr().get(), 25.0);
 }
 
+fn parse_with_max_nodes(svg: &str, max_nodes: usize) -> Result<usvg::Tree, usvg::Error> {
+    let mut opt = usvg::Options::default();
+    opt.limits.max_nodes = Some(max_nodes);
+    usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default())
+}
+
+#[test]
+fn max_nodes_counts_expanded_elements_and_text() {
+    for (svg, count) in [
+        ("<svg/>", 1),
+        ("<svg><text>x</text></svg>", 3),
+        (
+            "<svg><g id='a'>x</g><text><tref href='#a'/></text></svg>",
+            5,
+        ),
+        ("<svg><defs><g id='a'/></defs><use href='#a'/></svg>", 5),
+    ] {
+        assert!(parse_with_max_nodes(svg, count).is_ok(), "{svg}");
+        assert!(
+            matches!(
+                parse_with_max_nodes(svg, count - 1),
+                Err(usvg::Error::ElementsLimitReached)
+            ),
+            "{svg}"
+        );
+    }
+}
+
+#[test]
+fn max_nodes_counts_each_use_instance() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <defs><g id='shape'><rect width='1' height='1'/><circle r='1'/></g></defs>\
+        <use href='#shape'/><use href='#shape' x='2'/>\
+    </svg>";
+
+    // The root and definitions count as five nodes. Each use adds itself and three copies.
+    assert!(parse_with_max_nodes(svg, 13).is_ok());
+    assert!(matches!(
+        parse_with_max_nodes(svg, 12),
+        Err(usvg::Error::ElementsLimitReached)
+    ));
+}
+
+#[test]
+fn max_nodes_can_be_disabled() {
+    let svg = "<svg><rect id='r' width='1' height='1'/></svg>";
+    let mut opt = usvg::Options::default();
+    let resolvers = usvg::Resolvers::default();
+    assert_eq!(opt.limits.max_nodes, None);
+
+    opt.limits.max_nodes = Some(1);
+    assert!(matches!(
+        usvg::Tree::from_str(svg, &opt, &resolvers),
+        Err(usvg::Error::ElementsLimitReached)
+    ));
+
+    opt.limits.max_nodes = None;
+    let tree = usvg::Tree::from_str(svg, &opt, &resolvers).unwrap();
+    assert!(tree.node_by_id("r").is_some());
+}
+
+#[test]
+fn max_nodes_applies_to_preparsed_and_nested_documents() {
+    let xml = usvg::roxmltree::Document::parse("<svg><g/></svg>").unwrap();
+    let data = xml.input_text().as_bytes();
+    let mut opt = usvg::Options::default();
+    let resolvers = usvg::Resolvers::default();
+
+    opt.limits.max_nodes = Some(2);
+    assert!(usvg::Tree::from_xmltree(&xml, &opt, &resolvers).is_ok());
+    assert!(usvg::Tree::from_data_nested(data, &opt, &resolvers).is_ok());
+
+    opt.limits.max_nodes = Some(1);
+    assert!(matches!(
+        usvg::Tree::from_xmltree(&xml, &opt, &resolvers),
+        Err(usvg::Error::ElementsLimitReached)
+    ));
+    assert!(matches!(
+        usvg::Tree::from_data_nested(data, &opt, &resolvers),
+        Err(usvg::Error::ElementsLimitReached)
+    ));
+}
+
+#[test]
+fn max_nodes_applies_separately_to_nested_svg_images() {
+    // Three nodes in the parent and four in the embedded SVG.
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <rect id='sibling' width='1' height='1'/>\
+        <image id='nested' width='1' height='1' href=\"data:image/svg+xml,\
+            %3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'%3E\
+            %3Cg%3E%3Cg%3E%3Crect width='1' height='1'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\"/>\
+    </svg>";
+
+    let tree = parse_with_max_nodes(svg, 4).unwrap();
+    assert!(tree.node_by_id("sibling").is_some());
+    assert!(tree.node_by_id("nested").is_some());
+
+    let tree = parse_with_max_nodes(svg, 3).unwrap();
+    assert!(tree.node_by_id("sibling").is_some());
+    assert!(tree.node_by_id("nested").is_none());
+}
+
+fn parse_with_max_xml_bytes(data: &[u8], limit: Option<usize>) -> Result<usvg::Tree, usvg::Error> {
+    let mut opt = usvg::Options::default();
+    opt.limits.max_xml_bytes = limit;
+    usvg::Tree::from_data(data, &opt, &usvg::Resolvers::default())
+}
+
+#[test]
+fn max_xml_bytes_counts_source_bytes_at_each_entry_point() {
+    // Both spellings produce the same text but have different source lengths.
+    for svg in [
+        "<svg><text>é</text></svg>",
+        "<svg><text>&#233;</text></svg>",
+    ] {
+        let xml = usvg::roxmltree::Document::parse(svg).unwrap();
+        let resolvers = usvg::Resolvers::default();
+        let parse = |bytes| {
+            let mut opt = usvg::Options::default();
+            opt.limits.max_xml_bytes = Some(bytes);
+            [
+                usvg::Tree::from_str(svg, &opt, &resolvers),
+                usvg::Tree::from_data(svg.as_bytes(), &opt, &resolvers),
+                usvg::Tree::from_xmltree(&xml, &opt, &resolvers),
+                usvg::Tree::from_data_nested(svg.as_bytes(), &opt, &resolvers),
+            ]
+        };
+        for result in parse(svg.len()) {
+            assert!(result.is_ok());
+        }
+        for result in parse(svg.len() - 1) {
+            assert!(matches!(result, Err(usvg::Error::XmlSizeLimitReached)));
+        }
+    }
+}
+
+#[test]
+fn max_xml_bytes_precedes_utf8_and_xml_validation() {
+    use usvg::Error::{NotAnUtf8Str, ParsingFailed, XmlSizeLimitReached};
+
+    assert_eq!(usvg::Options::default().limits.max_xml_bytes, None);
+    let parse = |data: &[u8], limit| parse_with_max_xml_bytes(data, Some(limit));
+    assert!(matches!(parse(b"", 0), Err(ParsingFailed(_))));
+    assert!(matches!(parse(&[0xff], 0), Err(XmlSizeLimitReached)));
+    assert!(matches!(parse(&[0xff], 1), Err(NotAnUtf8Str)));
+
+    let mut opt = usvg::Options::default();
+    let resolvers = usvg::Resolvers::default();
+    let malformed = "<svg";
+    opt.limits.max_xml_bytes = Some(malformed.len() - 1);
+    assert!(matches!(
+        usvg::Tree::from_str(malformed, &opt, &resolvers),
+        Err(XmlSizeLimitReached)
+    ));
+    opt.limits.max_xml_bytes = Some(malformed.len());
+    assert!(matches!(
+        usvg::Tree::from_str(malformed, &opt, &resolvers),
+        Err(ParsingFailed(_))
+    ));
+}
+
+#[cfg(not(feature = "svgz"))]
+#[test]
+fn max_xml_bytes_preserves_disabled_svgz_error() {
+    assert!(matches!(
+        parse_with_max_xml_bytes(&[0x1f, 0x8b], Some(0)),
+        Err(usvg::Error::SvgzFeatureNotEnabled)
+    ));
+}
+
+#[cfg(feature = "svgz")]
+fn gzip(data: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(data).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[cfg(feature = "svgz")]
+#[test]
+fn max_xml_bytes_limits_decoded_svgz() {
+    // The compressed data can be larger or smaller than the XML.
+    for svg in [
+        "<svg/>".to_string(),
+        format!("<svg>{}</svg>", " ".repeat(512)),
+    ] {
+        let data = gzip(svg.as_bytes());
+        assert!(parse_with_max_xml_bytes(&data, Some(svg.len())).is_ok());
+        assert!(matches!(
+            parse_with_max_xml_bytes(&data, Some(svg.len() - 1)),
+            Err(usvg::Error::XmlSizeLimitReached)
+        ));
+    }
+
+    assert!(matches!(
+        parse_with_max_xml_bytes(&gzip(b""), Some(0)),
+        Err(usvg::Error::ParsingFailed(_))
+    ));
+    assert!(matches!(
+        parse_with_max_xml_bytes(&gzip(&[0xff]), Some(0)),
+        Err(usvg::Error::XmlSizeLimitReached)
+    ));
+}
+
+#[cfg(feature = "svgz")]
+#[test]
+fn max_xml_bytes_stops_before_the_gzip_trailer() {
+    let svg = b"<svg/>";
+    let mut data = gzip(svg);
+    data.truncate(data.len() - 8); // Remove the gzip trailer.
+
+    // The sixth byte exceeds the limit before the decoder needs the trailer.
+    assert!(matches!(
+        parse_with_max_xml_bytes(&data, Some(svg.len() - 1)),
+        Err(usvg::Error::XmlSizeLimitReached)
+    ));
+    for limit in [Some(svg.len()), None] {
+        assert!(matches!(
+            parse_with_max_xml_bytes(&data, limit),
+            Err(usvg::Error::MalformedGZip)
+        ));
+    }
+}
+
+#[cfg(feature = "svgz")]
+#[test]
+fn max_xml_bytes_applies_separately_to_nested_svgz_images() {
+    use std::fmt::Write;
+
+    // Keep the parent smaller than the decoded child so only the child can exceed the limit.
+    let child = format!(
+        "<svg width='1' height='1'><rect width='1' height='1'/>{}</svg>",
+        " ".repeat(1024)
+    );
+    let mut url = String::from("data:image/svg+xml,");
+    for byte in gzip(child.as_bytes()) {
+        write!(url, "%{byte:02X}").unwrap();
+    }
+    let parent = format!(
+        "<svg width='1' height='1'>\
+            <rect id='sibling' width='1' height='1'/>\
+            <image id='nested' width='1' height='1' href='{url}'/>\
+        </svg>"
+    );
+    assert!(parent.len() < child.len());
+
+    for (limit, present) in [(child.len(), true), (child.len() - 1, false)] {
+        let tree = parse_with_max_xml_bytes(parent.as_bytes(), Some(limit)).unwrap();
+        assert!(tree.node_by_id("sibling").is_some());
+        assert_eq!(tree.node_by_id("nested").is_some(), present);
+    }
+}
+
 fn parse_with_max_depth(svg: &str, max_depth: u32) -> Result<usvg::Tree, usvg::Error> {
     let opt = usvg::Options {
         max_depth,
