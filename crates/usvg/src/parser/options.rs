@@ -33,11 +33,25 @@ pub const DEFAULT_MAX_DEPTH: u32 = 1024;
 ///
 /// ```
 /// let mut opt = usvg::Options::default();
+/// opt.limits.max_xml_bytes = Some(4 * 1024 * 1024);
 /// opt.limits.max_nodes = Some(10_000);
 /// ```
 #[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
 pub struct Limits {
+    /// Maximum byte length of the UTF-8 XML source for one SVG document.
+    ///
+    /// Counts the original markup, including whitespace and character references.
+    /// For SVGZ, counts the decompressed bytes. Input at the limit is allowed.
+    /// Exceeding it returns [`crate::Error::XmlSizeLimitReached`].
+    ///
+    /// SVGZ always has a built-in 1 GiB ceiling. When this field is unset or
+    /// at least 1 GiB, exceeding that ceiling still returns
+    /// [`crate::Error::SvgzDecompressionLimitReached`].
+    ///
+    /// This limits source length only. Parsing and rendering may use more memory.
+    pub max_xml_bytes: Option<usize>,
+
     /// Maximum number of elements and text nodes in the intermediate SVG tree.
     ///
     /// Includes the root `<svg>`, definitions and every copy made by `<use>`.
