@@ -18,4 +18,4 @@ libm = ["kurbo/libm"]
 
 [dependencies]
 siphasher = "1.0" # perfect hash implementation for color names
-kurbo = { version = "0.13", default-features = false } # ArcTo to CurveTo(s)
+kurbo = { version = "0.13.2", default-features = false } # ArcTo to CurveTo(s)
