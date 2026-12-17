@@ -807,6 +807,16 @@ impl AId {
                 | AId::WhiteSpace
                 | AId::WordSpacing
                 | AId::WritingMode
+                | AId::X
+                | AId::Y
+                | AId::Cx
+                | AId::Cy
+                | AId::Rx
+                | AId::Ry
+                | AId::R
+                | AId::D
+                | AId::Width
+                | AId::Height
         )
     }
 

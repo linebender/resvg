@@ -1,0 +1,17 @@
+<svg id="svg1" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+    <title>Presentation attributes (SVG 2)</title>
+    <desc>`rx` and `ry` can be set via CSS (inspired from shapes/ellipse/simple-case)</desc>
+
+    <style id="style1">
+        #ellipse1 { rx:80px; ry:60px }
+    </style>
+    <!-- should be covered -->
+    <path id="path1" fill="red"
+          d="M170 100 C 170 66.86 134.18 40 90 40 C 45.82 40 10 66.86 10 100
+             C 10 133.14 45.82 160 90 160 C 134.18 160 170 133.14 170 100 Z"/>
+
+    <ellipse id="ellipse1" cx="90" cy="100" fill="green"/>
+
+    <!-- image frame -->
+    <rect id="frame" x="1" y="1" width="198" height="198" fill="none" stroke="black"/>
+</svg>
