@@ -66,9 +66,11 @@ impl core::str::FromStr for ViewBox {
         let w = s
             .parse_list_number()
             .map_err(|_| ViewBoxError::InvalidNumber)?;
-        let h = s
-            .parse_list_number()
-            .map_err(|_| ViewBoxError::InvalidNumber)?;
+        let h = s.parse_number().map_err(|_| ViewBoxError::InvalidNumber)?;
+        s.skip_spaces();
+        if !s.at_end() {
+            return Err(ViewBoxError::InvalidNumber);
+        }
 
         if w <= 0.0 || h <= 0.0 {
             return Err(ViewBoxError::InvalidSize);
@@ -113,4 +115,9 @@ mod tests {
     test_err!(parse_err_5, "10 20 -30 0", "viewBox has a negative or zero size");
     test_err!(parse_err_6, "10 20 30 -40", "viewBox has a negative or zero size");
     test_err!(parse_err_7, "10 20 -30 -40", "viewBox has a negative or zero size");
+
+    test!(parse_2, "0, 0, 20, 30 \t\n", ViewBox::new(0.0, 0.0, 20.0, 30.0));
+    test_err!(parse_err_8, "0 0 20 30 40", "viewBox contains an invalid number");
+    test_err!(parse_err_9, "0 0 20 30px", "viewBox contains an invalid number");
+    test_err!(parse_err_10, "0 0 20 30,", "viewBox contains an invalid number");
 }
