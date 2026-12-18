@@ -453,7 +453,7 @@ pub extern "C" fn resvg_options_load_font_data(
 ///
 /// Prints a warning into the log when the data is not a valid TrueType font.
 ///
-/// Has no effect when the `text` feature is not enabled.
+/// Has no effect when the `system-fonts` feature is not enabled.
 ///
 /// @return #resvg_error with RESVG_OK, RESVG_ERROR_NOT_AN_UTF8_STR or RESVG_ERROR_FILE_OPEN_FAILED
 #[unsafe(no_mangle)]
@@ -462,7 +462,7 @@ pub extern "C" fn resvg_options_load_font_file(
     opt: *mut resvg_options,
     file_path: *const c_char,
 ) -> i32 {
-    #[cfg(feature = "text")]
+    #[cfg(feature = "system-fonts")]
     {
         let file_path = match cstr_to_str(file_path) {
             Some(v) => v,
@@ -479,7 +479,7 @@ pub extern "C" fn resvg_options_load_font_file(
         }
     }
 
-    #[cfg(not(feature = "text"))]
+    #[cfg(not(feature = "system-fonts"))]
     {
         resvg_error::OK as i32
     }
@@ -496,11 +496,11 @@ pub extern "C" fn resvg_options_load_font_file(
 ///
 /// Prints warnings into the log.
 ///
-/// Has no effect when the `text` feature is not enabled.
+/// Has no effect when the `system-fonts` feature is not enabled.
 #[unsafe(no_mangle)]
 #[allow(unused_variables)]
 pub extern "C" fn resvg_options_load_system_fonts(opt: *mut resvg_options) {
-    #[cfg(feature = "text")]
+    #[cfg(feature = "system-fonts")]
     {
         cast_opt(opt).modify_fontdb(|db| db.load_system_fonts());
     }
