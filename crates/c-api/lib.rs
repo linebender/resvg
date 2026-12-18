@@ -95,6 +95,14 @@ pub extern "C" fn resvg_transform_identity() -> resvg_transform {
     }
 }
 
+/// @brief Returns the version of the loaded resvg library.
+///
+/// The returned string is static and must not be freed.
+#[unsafe(no_mangle)]
+pub extern "C" fn resvg_version() -> *const c_char {
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+}
+
 /// @brief Initializes the library log.
 ///
 /// Use it if you want to see any warnings.

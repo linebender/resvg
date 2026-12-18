@@ -143,6 +143,13 @@ extern "C" {
 resvg_transform resvg_transform_identity(void);
 
 /**
+ * @brief Returns the version of the loaded resvg library.
+ *
+ * The returned string is static and must not be freed.
+ */
+const char *resvg_version(void);
+
+/**
  * @brief Initializes the library log.
  *
  * Use it if you want to see any warnings.
