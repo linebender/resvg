@@ -1608,6 +1608,9 @@ use crate::render;
 #[test] fn text_font_weight_normal() { assert_eq!(render("tests/text/font-weight/normal"), 0); }
 #[test] fn text_glyph_orientation_horizontal_simple_case() { assert_eq!(render("tests/text/glyph-orientation-horizontal/simple-case"), 0); }
 #[test] fn text_glyph_orientation_vertical_simple_case() { assert_eq!(render("tests/text/glyph-orientation-vertical/simple-case"), 0); }
+#[test] fn text_glyph_orientation_vertical_text_cjk() { assert_eq!(render("tests/text/glyph-orientation-vertical/text-cjk"), 0); }
+#[test] fn text_glyph_orientation_vertical_symbol_text() { assert_eq!(render("tests/text/glyph-orientation-vertical/symbol-text"), 0); }
+#[test] fn text_glyph_orientation_vertical_text_mixed() { assert_eq!(render("tests/text/glyph-orientation-vertical/text-mixed"), 0); }
 #[test] fn text_kerning_0() { assert_eq!(render("tests/text/kerning/0"), 0); }
 #[test] fn text_kerning_10percent() { assert_eq!(render("tests/text/kerning/10percent"), 0); }
 #[test] fn text_lengthAdjust_spacingAndGlyphs() { assert_eq!(render("tests/text/lengthAdjust/spacingAndGlyphs"), 0); }
@@ -1668,6 +1671,7 @@ use crate::render;
 #[test] fn text_text_x_and_y_with_multiple_values_and_tspan() { assert_eq!(render("tests/text/text/x-and-y-with-multiple-values-and-tspan"), 0); }
 #[test] fn text_text_x_and_y_with_multiple_values() { assert_eq!(render("tests/text/text/x-and-y-with-multiple-values"), 0); }
 #[test] fn text_text_xml_lang_eq_ja() { assert_eq!(render("tests/text/text/xml-lang=ja"), 0); }
+#[test] fn text_text_cjk_halt() { assert_eq!(render("tests/text/text/cjk-halt"), 0); }
 #[test] fn text_text_xml_space() { assert_eq!(render("tests/text/text/xml-space"), 0); }
 #[test] fn text_text_zalgo() { assert_eq!(render("tests/text/text/zalgo"), 0); }
 #[test] fn text_text_anchor_arabic_with_dx() { assert_eq!(render("tests/text/text-anchor/arabic-with-dx"), 0); }

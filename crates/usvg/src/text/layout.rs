@@ -162,6 +162,8 @@ struct GlyphCluster {
     descent: f32,
     has_relative_shift: bool,
     glyphs: Vec<PositionedGlyph>,
+    glyphs_orientation: unicode_vo::Orientation,
+    glyphs_replaced: bool,
     transform: Transform,
     path_transform: Transform,
     visible: bool,
@@ -216,7 +218,7 @@ pub(crate) fn layout_text(
             TextFlow::Path(_) => (0.0, 0.0),
         };
 
-        let mut clusters = process_chunk(chunk, resolver, fonts);
+        let mut clusters = process_chunk(chunk, text_node.writing_mode, resolver, fonts);
         if clusters.is_empty() {
             char_offset += chunk.text.chars().count();
             continue;
@@ -880,6 +882,7 @@ fn collect_normals(
 /// but not the text layouting. So all clusters are in the 0x0 position.
 fn process_chunk(
     chunk: &TextChunk,
+    writing_mode: WritingMode,
     resolver: &dyn FontResolver,
     fonts: &mut FontCache,
 ) -> Vec<GlyphCluster> {
@@ -933,6 +936,7 @@ fn process_chunk(
             span.apply_kerning,
             &span.font,
             &span.font_features,
+            writing_mode,
             span.font_size.get(),
             span.font_optical_sizing,
             resolver,
@@ -993,6 +997,7 @@ fn process_chunk(
                 &glyphs[range],
                 &chunk.text,
                 span.font_size.get(),
+                writing_mode,
             ));
         }
     }
@@ -1069,27 +1074,40 @@ fn apply_writing_mode(writing_mode: WritingMode, clusters: &mut [GlyphCluster]) 
     }
 
     for cluster in clusters {
-        let orientation = unicode_vo::char_orientation(cluster.codepoint);
-        if orientation == unicode_vo::Orientation::Upright {
+        let orientation = cluster.glyphs_orientation;
+        // Whether the single glyph was replaced with vertical variants.
+        // Connected scripts (like Arabic) always set to false to avoid breaking the algorithm.
+        let replaced = cluster.glyphs_replaced;
+
+        let (needs_rotation, angle) = match orientation {
+            // Characters displayed upright, same orientation as in the code charts.
+            unicode_vo::Orientation::Upright => (true, -90.0),
+            // Characters requiring a different glyph in vertical texts.
+            unicode_vo::Orientation::TransformedOrRotated => (replaced, -90.0),
+            // Transformed glyph, fallback upright.
+            unicode_vo::Orientation::TransformedOrUpright => (true, -90.0),
+            // All non-U/TU/TR types default to R.
+            _ => (false, 0.0),
+        };
+
+        if needs_rotation {
+            let vertical_center = (cluster.ascent + cluster.descent) / 2.0;
+            let horizontal_center = cluster.width / 2.0;
+
             let mut ts = Transform::default();
             // Position glyph in the center of vertical axis.
-            ts = ts.pre_translate(0.0, (cluster.ascent + cluster.descent) / 2.0);
-            // Rotate by 90 degrees in the center.
-            ts = ts.pre_rotate_at(
-                -90.0,
-                cluster.width / 2.0,
-                -(cluster.ascent + cluster.descent) / 2.0,
-            );
+            ts = ts.pre_translate(0.0, vertical_center);
+            // Rotate by 90/-90 degrees in the center.
+            ts = ts.pre_rotate_at(angle, horizontal_center, -vertical_center);
 
             cluster.path_transform = ts;
 
             // Move "baseline" to the middle and make height equal to width.
-            cluster.ascent = cluster.width / 2.0;
-            cluster.descent = -cluster.width / 2.0;
+            let half_width = cluster.width / 2.0;
+            cluster.ascent = half_width;
+            cluster.descent = -half_width;
         } else {
-            // Could not find a spec that explains this,
-            // but this is how other applications are shifting the "rotated" characters
-            // in the top-to-bottom mode.
+            // Shift rotated characters in top-to-bottom mode.
             cluster.transform = cluster
                 .transform
                 .pre_translate(0.0, (cluster.ascent + cluster.descent) / 2.0);
@@ -1164,8 +1182,18 @@ fn apply_word_spacing(chunk: &TextChunk, clusters: &mut [GlyphCluster]) {
     }
 }
 
-fn form_glyph_clusters(glyphs: &[Glyph], text: &str, font_size: f32) -> GlyphCluster {
+fn form_glyph_clusters(
+    glyphs: &[Glyph],
+    text: &str,
+    font_size: f32,
+    writing_mode: WritingMode,
+) -> GlyphCluster {
     debug_assert!(!glyphs.is_empty());
+    debug_assert!(
+        glyphs
+            .iter()
+            .all(|g| g.text_orientation == glyphs[0].text_orientation)
+    );
 
     let mut x = 0.0;
     let mut width = 0.0;
@@ -1177,12 +1205,25 @@ fn form_glyph_clusters(glyphs: &[Glyph], text: &str, font_size: f32) -> GlyphClu
         let sx = glyph.font.scale(font_size);
 
         // Apply offset.
-        //
         // The first glyph in the cluster will have an offset from 0x0,
         // but the later one will have an offset from the "current position".
         // So we have to keep an advance.
         // TODO: should be done only inside a single text span
-        let ts = Transform::from_translate(x + glyph.dx as f32, -glyph.dy as f32);
+        let horizontal_transform = Transform::from_translate(x + glyph.dx as f32, -glyph.dy as f32);
+        let vertical_sub_transform = Transform::from_translate(0.0, glyph.vertical_sub as f32);
+
+        let ts = if writing_mode == WritingMode::TopToBottom {
+            match glyph.text_orientation {
+                unicode_vo::Orientation::Rotated => horizontal_transform,
+                unicode_vo::Orientation::TransformedOrRotated if glyph.glyph_replaced => {
+                    vertical_sub_transform
+                }
+                unicode_vo::Orientation::TransformedOrRotated => horizontal_transform,
+                _ => vertical_sub_transform,
+            }
+        } else {
+            horizontal_transform
+        };
 
         positioned_glyphs.push(PositionedGlyph {
             glyph_ts: ts,
@@ -1199,7 +1240,19 @@ fn form_glyph_clusters(glyphs: &[Glyph], text: &str, font_size: f32) -> GlyphClu
 
         x += glyph.width as f32;
 
-        let glyph_width = glyph.width as f32 * sx;
+        let glyph_width = if writing_mode == WritingMode::TopToBottom {
+            if glyph.text_orientation == unicode_vo::Orientation::Rotated {
+                glyph.width as f32 * sx
+            } else {
+                // HarfBuzz vertical shaping centers upright glyphs on the vertical
+                // axis by setting the x-offset to roughly -advance/2, so
+                // dx.abs() * 2 recovers the glyph horizontal advance (em width),
+                // which is used as the vertical cluster width.
+                glyph.dx.abs() as f32 * 2.0 * sx
+            }
+        } else {
+            glyph.width as f32 * sx
+        };
         advance += glyph_width;
         if glyph_width > width {
             width = glyph_width;
@@ -1220,6 +1273,8 @@ fn form_glyph_clusters(glyphs: &[Glyph], text: &str, font_size: f32) -> GlyphClu
         transform: Transform::default(),
         path_transform: Transform::default(),
         glyphs: positioned_glyphs,
+        glyphs_orientation: glyphs[0].text_orientation,
+        glyphs_replaced: glyphs.iter().any(|g| g.glyph_replaced),
         visible: true,
     }
 }
@@ -1235,6 +1290,7 @@ fn resolve_font(
         .load(key, resolver)?
         .instance(variations.iter().copied())
         .font;
+    let is_cjk = is_cjk_font(font);
     let metrics = font.metrics();
 
     // Reject fonts with an out-of-range unitsPerEm, like `ttf-parser` did.
@@ -1298,6 +1354,7 @@ fn resolve_font(
 
     Some(ResolvedFont {
         key,
+        is_cjk,
         units_per_em,
         ascent: ascent.round() as i16,
         descent: descent.round() as i16,
@@ -1318,6 +1375,7 @@ pub(crate) fn shape_text(
     apply_kerning: bool,
     span_font: &Font,
     font_features: &[crate::FontFeature],
+    writing_mode: WritingMode,
     font_size: f32,
     font_optical_sizing: crate::FontOpticalSizing,
     resolver: &dyn FontResolver,
@@ -1332,6 +1390,7 @@ pub(crate) fn shape_text(
         small_caps,
         apply_kerning,
         font_features,
+        writing_mode,
         shaping_variations.clone(),
         fonts,
     )
@@ -1367,6 +1426,7 @@ pub(crate) fn shape_text(
                 small_caps,
                 apply_kerning,
                 font_features,
+                writing_mode,
                 shaping_variations.clone(),
                 fonts,
             )
@@ -1420,12 +1480,76 @@ pub(crate) fn shape_text(
 /// Converts a text into a list of glyph IDs.
 ///
 /// This function will do the BIDI reordering and text shaping.
+/// Returns the Vertical_Orientation value for a shaping cluster.
+///
+/// Per UAX#50 §3.2.1 the orientation is taken from the first character of the
+/// grapheme cluster, except that a cluster containing an enclosing combining
+/// mark (general category Me) is treated as Upright.
+fn cluster_orientation(cluster: &str, connected: bool) -> unicode_vo::Orientation {
+    if connected {
+        return unicode_vo::Orientation::Rotated;
+    }
+    if cluster.chars().any(is_enclosing_combining_mark) {
+        return unicode_vo::Orientation::Upright;
+    }
+    cluster
+        .chars()
+        .next()
+        .map(unicode_vo::char_orientation)
+        .unwrap_or(unicode_vo::Orientation::Rotated)
+}
+
+/// General_Category=Me (enclosing combining marks), UCD 18.0.0.
+fn is_enclosing_combining_mark(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x0488..=0x0489 | 0x1ABE | 0x20DD..=0x20E0 | 0x20E2..=0x20E4 | 0xA670..=0xA672
+    )
+}
+
+fn is_connected_script(c: char) -> bool {
+    matches!(
+        c.script(),
+        unicode_script::Script::Arabic
+            | unicode_script::Script::Syriac
+            | unicode_script::Script::Nko
+            | unicode_script::Script::Manichaean
+            | unicode_script::Script::Mongolian
+            | unicode_script::Script::Phags_Pa
+    )
+}
+
+fn is_cjk_font(font: &skrifa::Font) -> bool {
+    // Mirror the original fontdb-based check: a font is considered CJK when its
+    // family name records carry a CJK language tag (zh/ja/ko/vi).
+    use skrifa::raw::types::NameId;
+    let names = font.names();
+    for id in [NameId::FAMILY_NAME, NameId::TYPOGRAPHIC_FAMILY_NAME] {
+        if let Some(name) = names.get(id) {
+            for local in name.iter() {
+                if let Some(lang) = local.language() {
+                    let lang = lang.to_string().to_ascii_lowercase();
+                    if lang.starts_with("zh")
+                        || lang.starts_with("ja")
+                        || lang.starts_with("ko")
+                        || lang.starts_with("vi")
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
 fn shape_text_with_font(
     text: &str,
     font: Arc<ResolvedFont>,
     small_caps: bool,
     apply_kerning: bool,
     font_features: &[crate::FontFeature],
+    writing_mode: WritingMode,
     variations: impl IntoIterator<Item = crate::FontVariation>,
     fonts: &mut FontCache,
 ) -> Option<Vec<Glyph>> {
@@ -1444,6 +1568,7 @@ fn shape_text_with_font(
     let mut glyphs = Vec::new();
 
     let shaper = ShaperFont::new(hr_font);
+    let is_cjk = font.is_cjk;
 
     let mut features = Vec::new();
     if small_caps {
@@ -1458,6 +1583,18 @@ fn shape_text_with_font(
             .map(|f| Feature::new(Tag::new(&f.tag), f.value, ..)),
     );
 
+    // Feature sets are constant for the whole call; build them once.
+    let mut features_h = features.clone();
+    let mut features_v = features.clone();
+    if is_cjk {
+        if writing_mode == WritingMode::TopToBottom {
+            features_v.push(Feature::new(Tag::new(b"vhal"), 1, ..));
+        } else {
+            features_h.push(Feature::new(Tag::new(b"kern"), 0, ..));
+            features_h.push(Feature::new(Tag::new(b"halt"), 1, ..));
+        }
+    }
+
     let (levels, runs) = bidi_info.visual_runs(paragraph, line);
     for run in runs.iter() {
         let sub_text = &text[run.clone()];
@@ -1465,70 +1602,156 @@ fn shape_text_with_font(
             continue;
         }
 
+        let first_char = sub_text.chars().next()?;
+        let connected = is_connected_script(first_char);
+
         let ltr = levels[run.start].is_ltr();
-        let direction = if ltr {
+        let h_direction = if ltr {
             harfrust::Direction::LeftToRight
         } else {
             harfrust::Direction::RightToLeft
         };
+        let v_direction = if connected {
+            h_direction
+        } else {
+            harfrust::Direction::TopToBottom
+        };
 
-        let mut buffer = Buffer::new();
-        buffer.push_str(sub_text);
-        buffer.set_direction(direction);
+        // Horizontal shaping (always performed; also used as fallback / for rotated glyphs).
+        let mut hbuf = Buffer::new();
+        hbuf.push_str(sub_text);
+        hbuf.set_direction(h_direction);
+        hbuf.guess_segment_properties();
 
-        // TODO: explicitly set language?
-        buffer.guess_segment_properties();
-
-        let key = ShapePlanKey::new(hr_font, buffer.script(), direction)
-            .language(buffer.language())
-            .features(&features);
-        let plan = match plans.iter().position(|plan| key.matches(plan)) {
-            Some(index) => &plans[index],
+        let hkey = ShapePlanKey::new(hr_font, hbuf.script(), h_direction)
+            .language(hbuf.language())
+            .features(&features_h);
+        let hplan_idx = match plans.iter().position(|p| hkey.matches(p)) {
+            Some(index) => index,
             None => {
                 plans.push(ShapePlan::new(
                     hr_font,
-                    direction,
-                    buffer.script(),
-                    buffer.language(),
-                    &features,
+                    h_direction,
+                    hbuf.script(),
+                    hbuf.language(),
+                    &features_h,
                 ));
-                plans.last()?
+                plans.len() - 1
             }
         };
 
         harfrust::shape(
             &shaper,
-            &mut buffer,
-            ShapeOptions::new().features(&features).plan(Some(plan)),
+            &mut hbuf,
+            ShapeOptions::new()
+                .features(&features_h)
+                .plan(Some(&plans[hplan_idx])),
         )
         .ok()?;
+        let h_positions = hbuf.glyph_positions().to_vec();
+        let h_infos = hbuf.glyph_infos().to_vec();
 
-        let positions = buffer.glyph_positions();
-        let infos = buffer.glyph_infos();
+        // Vertical shaping for top-to-bottom, otherwise mirror the horizontal result.
+        // Shape vertically only when needed; the horizontal result is also the
+        // fallback metrics source for rotated glyphs.
+        let vertical = if writing_mode == WritingMode::TopToBottom {
+            let mut vbuf = Buffer::new();
+            vbuf.push_str(sub_text);
+            vbuf.set_direction(v_direction);
+            vbuf.guess_segment_properties();
 
-        for i in 0..buffer.len() {
-            let pos = positions[i];
-            let info = infos[i];
-            let idx = run.start + info.cluster as usize;
+            let vkey = ShapePlanKey::new(hr_font, vbuf.script(), v_direction)
+                .language(vbuf.language())
+                .features(&features_v);
+            let vplan_idx = match plans.iter().position(|p| vkey.matches(p)) {
+                Some(index) => index,
+                None => {
+                    plans.push(ShapePlan::new(
+                        hr_font,
+                        v_direction,
+                        vbuf.script(),
+                        vbuf.language(),
+                        &features_v,
+                    ));
+                    plans.len() - 1
+                }
+            };
 
+            harfrust::shape(
+                &shaper,
+                &mut vbuf,
+                ShapeOptions::new()
+                    .features(&features_v)
+                    .plan(Some(&plans[vplan_idx])),
+            )
+            .ok()?;
+            Some((vbuf.glyph_positions().to_vec(), vbuf.glyph_infos().to_vec()))
+        } else {
+            None
+        };
+
+        let mut pre_v = harfrust::GlyphPosition::default();
+        for i in 0..h_infos.len() {
+            let info = h_infos[i];
             let start = info.cluster as usize;
-
             let end = if ltr {
                 i.checked_add(1)
             } else {
                 i.checked_sub(1)
             }
-            .and_then(|last| infos.get(last))
+            .and_then(|last| h_infos.get(last))
             .map_or(sub_text.len(), |info| info.cluster as usize);
+            let end = end.min(sub_text.len()).max(start);
+
+            let text_orientation = cluster_orientation(&sub_text[start..end], connected);
+
+            let upright = text_orientation != unicode_vo::Orientation::Rotated;
+            // Cross-index the two passes only when they produced the same glyph
+            // count; otherwise fall back to the horizontal metrics.
+            let vertical_len_ok = vertical.as_ref().map_or(false, |(vp, vi)| {
+                vp.len() == h_infos.len() && vi.len() == h_infos.len()
+            });
+            let use_vertical =
+                writing_mode == WritingMode::TopToBottom && upright && vertical_len_ok;
+            let (glyph_id, pos) = if use_vertical {
+                let (vp, vi) = vertical.as_ref().unwrap();
+                (vi[i].glyph_id, vp[i])
+            } else {
+                (info.glyph_id, h_positions[i])
+            };
+
+            let glyph_replaced = if !connected && upright {
+                vertical.as_ref().map_or(false, |(_, vi)| {
+                    vi.get(i).map_or(false, |g| g.glyph_id != info.glyph_id)
+                })
+            } else {
+                false
+            };
+
+            let mut vertical_sub = 0;
+            if let Some((vp, _)) = vertical.as_ref() {
+                let vpos = vp.get(i).copied().unwrap_or_default();
+                if upright && i > 0 && is_cjk {
+                    let vertical_offset = pre_v.y_offset - vpos.y_offset;
+                    let vertical_advance = pre_v.y_advance - vpos.y_advance;
+                    if vertical_offset != 0 && vertical_advance != vertical_offset {
+                        vertical_sub = vertical_offset;
+                    }
+                }
+                pre_v = vpos;
+            }
 
             glyphs.push(Glyph {
-                byte_idx: ByteIndex::new(idx),
+                byte_idx: ByteIndex::new(run.start + start),
                 cluster_len: end.checked_sub(start).unwrap_or(0), // TODO: can fail?
                 text: sub_text[start..end].to_string(),
-                id: GlyphId(info.glyph_id),
+                id: GlyphId(glyph_id),
                 dx: pos.x_offset,
                 dy: pos.y_offset,
                 width: pos.x_advance,
+                vertical_sub,
+                text_orientation,
+                glyph_replaced,
                 font: font.clone(),
             });
         }
@@ -1631,6 +1854,15 @@ pub(crate) struct Glyph {
     /// The glyph width / X-advance in font units.
     pub(crate) width: i32,
 
+    /// The glyph Y-axis minus in vertical mode.
+    pub(crate) vertical_sub: i32,
+
+    /// The text orientation.
+    pub(crate) text_orientation: unicode_vo::Orientation,
+
+    /// Whether the glyph was replaced by another glyph.
+    pub(crate) glyph_replaced: bool,
+
     /// Reference to the source font.
     ///
     /// Each glyph can have it's own source font.
@@ -1646,6 +1878,9 @@ impl Glyph {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ResolvedFont {
     pub(crate) key: FontKey,
+
+    /// Whether this font should receive CJK-specific OpenType features (vhal/halt).
+    pub(crate) is_cjk: bool,
 
     units_per_em: NonZeroU16,
 
