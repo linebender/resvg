@@ -1182,6 +1182,20 @@ fn apply_word_spacing(chunk: &TextChunk, clusters: &mut [GlyphCluster]) {
     }
 }
 
+/// Builds a single glyph cluster from the glyphs that belong to one shaping
+/// cluster (a base character plus any combining marks in the same cluster).
+///
+/// Vertical layout uses the original, deliberately simple scheme:
+/// * for upright glyphs the vertical advance of each glyph is approximated by
+///   its horizontal advance (|dx| * 2, see below); the cluster advance is the
+///   sum of those and the cluster width is their maximum, and
+/// * the cluster is centered on the vertical axis by apply_writing_mode,
+///   which rotates it around cluster.width / 2 and resets its ascent/descent
+///   to +/- cluster.width / 2.
+///
+/// There is no synthesized 1em cell or vertical-metric centering here; in
+/// particular the horizontal dx offset of an upright glyph is intentionally
+/// not applied per glyph (the cluster-level centering already accounts for it).
 fn form_glyph_clusters(
     glyphs: &[Glyph],
     text: &str,
@@ -1212,6 +1226,20 @@ fn form_glyph_clusters(
         let horizontal_transform = Transform::from_translate(x + glyph.dx as f32, -glyph.dy as f32);
         let vertical_sub_transform = Transform::from_translate(0.0, glyph.vertical_sub as f32);
 
+        // Position each glyph inside the cluster.
+        //
+        // Horizontal text simply uses the horizontal offsets. Top-to-bottom text
+        // is first laid out along the horizontal axis; for linear chunks the
+        // caller then rotates the whole chunk by +90 degrees
+        // (pre_rotate_at(90.0, x, y)), so:
+        // * rotated glyphs keep their horizontal metrics; the global rotation
+        //   turns them sideways;
+        // * upright glyphs apply only the vertical shift from the vertical
+        //   shaping pass (vertical_sub) and drop the horizontal dx offset,
+        //   because apply_writing_mode later centers the whole cluster on the
+        //   vertical axis (using cluster.width) and counter-rotates it by -90
+        //   degrees to keep it upright. Applying dx here as well would
+        //   double-shift the glyph.
         let ts = if writing_mode == WritingMode::TopToBottom {
             match glyph.text_orientation {
                 unicode_vo::Orientation::Rotated => horizontal_transform,
@@ -1244,10 +1272,15 @@ fn form_glyph_clusters(
             if glyph.text_orientation == unicode_vo::Orientation::Rotated {
                 glyph.width as f32 * sx
             } else {
-                // HarfBuzz vertical shaping centers upright glyphs on the vertical
+                // harfrust vertical shaping centers upright glyphs on the vertical
                 // axis by setting the x-offset to roughly -advance/2, so
                 // dx.abs() * 2 recovers the glyph horizontal advance (em width),
                 // which is used as the vertical cluster width.
+                //
+                // Note: this treats the horizontal advance as the vertical
+                // advance, which is an approximation for proportional (narrow)
+                // Latin glyphs; it is kept for compatibility with the existing
+                // layout rather than doing a true 1em-cell centering.
                 glyph.dx.abs() as f32 * 2.0 * sx
             }
         } else {
@@ -1690,18 +1723,24 @@ fn shape_text_with_font(
             None
         };
 
+        // harfrust can emit multiple glyphs for one cluster (for example a base
+        // character followed by a combining mark). All glyphs of a cluster must
+        // get the same orientation, so collect the cluster boundaries up front
+        // instead of deriving them from the next glyph in visual order.
+        let mut cluster_starts: Vec<usize> =
+            h_infos.iter().map(|info| info.cluster as usize).collect();
+        cluster_starts.sort_unstable();
+        cluster_starts.dedup();
+
         let mut pre_v = harfrust::GlyphPosition::default();
         for i in 0..h_infos.len() {
             let info = h_infos[i];
             let start = info.cluster as usize;
-            let end = if ltr {
-                i.checked_add(1)
-            } else {
-                i.checked_sub(1)
-            }
-            .and_then(|last| h_infos.get(last))
-            .map_or(sub_text.len(), |info| info.cluster as usize);
-            let end = end.min(sub_text.len()).max(start);
+            let end = cluster_starts
+                .iter()
+                .copied()
+                .find(|&next| next > start)
+                .unwrap_or(sub_text.len());
 
             let text_orientation = cluster_orientation(&sub_text[start..end], connected);
 

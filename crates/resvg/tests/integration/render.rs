@@ -1611,6 +1611,7 @@ use crate::render;
 #[test] fn text_glyph_orientation_vertical_text_cjk() { assert_eq!(render("tests/text/glyph-orientation-vertical/text-cjk"), 0); }
 #[test] fn text_glyph_orientation_vertical_symbol_text() { assert_eq!(render("tests/text/glyph-orientation-vertical/symbol-text"), 0); }
 #[test] fn text_glyph_orientation_vertical_text_mixed() { assert_eq!(render("tests/text/glyph-orientation-vertical/text-mixed"), 0); }
+#[test] fn text_glyph_orientation_vertical_text_me() { assert_eq!(render("tests/text/glyph-orientation-vertical/text-me"), 0); }
 #[test] fn text_kerning_0() { assert_eq!(render("tests/text/kerning/0"), 0); }
 #[test] fn text_kerning_10percent() { assert_eq!(render("tests/text/kerning/10percent"), 0); }
 #[test] fn text_lengthAdjust_spacingAndGlyphs() { assert_eq!(render("tests/text/lengthAdjust/spacingAndGlyphs"), 0); }
