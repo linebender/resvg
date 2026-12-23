@@ -11,6 +11,10 @@ use super::{FontData, FontKey, FontResolver};
 use crate::Font;
 
 /// A [`FontResolver`] that selects fonts from a [`fontdb::Database`].
+///
+/// With the `memmap-fonts` feature, the font files a tree uses stay mapped into memory while
+/// the tree is alive. They must not be modified in that time: truncating one can crash the
+/// process, and Windows may refuse to change or delete it.
 pub struct FontdbResolver {
     state: LazyLock<FontdbState, Box<dyn FnOnce() -> FontdbState + Send>>,
 }
@@ -148,11 +152,13 @@ impl FontResolver for FontdbResolver {
         let state = &*self.state;
         let id = state.id(key)?;
 
-        // Share the font data if it is already in memory, otherwise copy it.
+        // Share the font data if it is already in memory, otherwise map or copy the file.
         match state.db.face_source(id)? {
             (fontdb::Source::Binary(data), index) => Some(FontData { data, index }),
             #[cfg(feature = "memmap-fonts")]
             (fontdb::Source::SharedFile(_, data), index) => Some(FontData { data, index }),
+            #[cfg(feature = "memmap-fonts")]
+            (fontdb::Source::File(_), _) => map_file(state.db.face(id)?),
             #[allow(unreachable_patterns)]
             _ => state.db.with_face_data(id, |data, index| FontData {
                 data: Arc::new(data.to_vec()),
@@ -160,6 +166,22 @@ impl FontResolver for FontdbResolver {
             }),
         }
     }
+}
+
+/// Maps the file of a face into memory.
+#[cfg(feature = "memmap-fonts")]
+#[allow(unsafe_code)]
+fn map_file(face: &fontdb::FaceInfo) -> Option<FontData> {
+    // Mapping needs a mutable database, so use a temporary one with only this face.
+    let mut db = Database::new();
+    let id = db.push_face_info(face.clone());
+
+    // SAFETY: This is only sound as long as nobody modifies the file while it is mapped,
+    // which we cannot guarantee. If the file is changed in place, the font data changes
+    // with it, and if it is truncated, reading the data can crash the process. The mapping
+    // lives as long as the returned data, which is stored in the tree.
+    let (data, index) = unsafe { db.make_shared_face_data(id)? };
+    Some(FontData { data, index })
 }
 
 #[inline(never)]
@@ -184,4 +206,34 @@ fn is_last_resort(font: &skrifa::FontRef) -> bool {
 
     font.head()
         .is_ok_and(|head| head.flags().contains(Flags::LAST_RESORT_FONT))
+}
+
+#[cfg(all(test, feature = "memmap-fonts"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn font_files_are_mapped() {
+        let font = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../resvg/tests/fonts/NotoSans-Regular.ttf"
+        );
+        let mut bytes = std::fs::read(font).unwrap();
+        let path = std::env::temp_dir().join(format!("usvg-mapped-{}.ttf", std::process::id()));
+        std::fs::write(&path, &bytes).unwrap();
+
+        let mut db = Database::new();
+        db.load_font_file(&path).unwrap();
+        let data = FontdbResolver::new(move || db).load(FontKey(0)).unwrap();
+
+        // A change to the file is only visible if the data is not a copy.
+        *bytes.last_mut().unwrap() ^= 1;
+        let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        std::io::Write::write_all(&mut file, &bytes).unwrap();
+        let is_mapped = data.as_bytes() == bytes;
+
+        drop((data, file));
+        std::fs::remove_file(&path).unwrap();
+        assert!(is_mapped);
+    }
 }
