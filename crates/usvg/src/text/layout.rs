@@ -1139,6 +1139,8 @@ struct FontStyle<'a> {
 struct FontSelection<'a> {
     styles: Vec<FontStyle<'a>>,
     default_font: Arc<ResolvedFont>,
+    // TODO: remove this after updating to a Parley Engine version that includes
+    // <https://github.com/linebender/parley/pull/1030>.
     ignorables: Vec<char>,
     resolver: &'a dyn FontResolver,
     fonts: &'a mut FontCache,
