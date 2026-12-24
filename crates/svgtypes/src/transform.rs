@@ -1,8 +1,6 @@
 // Copyright 2021 the SVG Types Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use core::f64;
-
 use crate::{Error, Stream};
 
 #[cfg(not(feature = "std"))]

@@ -60,15 +60,6 @@ None.
 
 extern crate alloc;
 
-macro_rules! matches {
-    ($expression:expr, $($pattern:tt)+) => {
-        match $expression {
-            $($pattern)+ => true,
-            _ => false
-        }
-    }
-}
-
 mod angle;
 mod aspect_ratio;
 mod color;
