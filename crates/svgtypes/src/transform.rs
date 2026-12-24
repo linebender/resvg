@@ -208,7 +208,7 @@ impl TransformListParser<'_> {
                 angle: s.parse_list_number()?,
             },
             _ => {
-                return Err(Error::UnexpectedData(s.calc_char_pos_at(start)));
+                return Err(Error::UnexpectedData(start));
             }
         };
 
@@ -278,7 +278,6 @@ fn multiply(ts1: &Transform, ts2: &Transform) -> Transform {
 mod tests {
     use super::*;
     use alloc::format;
-    use alloc::string::ToString;
     use core::str::FromStr;
 
     macro_rules! test {
@@ -342,22 +341,21 @@ mod tests {
             #[test]
             fn $name() {
                 let ts = Transform::from_str($text);
-                assert_eq!(ts.unwrap_err().to_string(), $result);
+                assert_eq!(ts.unwrap_err(), $result);
             }
         )
     }
 
-    test_err!(parse_err_1, "text", "unexpected end of stream");
+    test_err!(parse_err_1, "text", Error::UnexpectedEnd);
 
     #[test]
     fn parse_err_2() {
         let mut ts = TransformListParser::from("scale(2) text");
         let _ = ts.next().unwrap();
-        assert_eq!(ts.next().unwrap().unwrap_err().to_string(),
-                   "unexpected end of stream");
+        assert_eq!(ts.next().unwrap().unwrap_err(), Error::UnexpectedEnd);
     }
 
-    test_err!(parse_err_3, "???G", "expected '(' not '?' at position 1");
+    test_err!(parse_err_3, "???G", Error::UnexpectedData(0));
 
     #[test]
     fn parse_err_4() {
@@ -371,7 +369,7 @@ mod tests {
         assert!(ts.next().unwrap().is_err());
     }
 
-    test_err!(parse_err_6, "rect()", "unexpected data at position 1");
+    test_err!(parse_err_6, "rect()", Error::UnexpectedData(0));
 
-    test_err!(parse_err_7, "scale(2) rect()", "unexpected data at position 10");
+    test_err!(parse_err_7, "scale(2) rect()", Error::UnexpectedData(9));
 }

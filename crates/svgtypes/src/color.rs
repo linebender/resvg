@@ -321,9 +321,8 @@ fn f64_bound(min: f64, val: f64, max: f64) -> f64 {
 #[rustfmt::skip]
 #[cfg(test)]
 mod tests {
-    use alloc::string::ToString;
     use core::str::FromStr;
-    use crate::Color;
+    use crate::{Color, Error};
 
     macro_rules! test {
         ($name:ident, $text:expr, $color:expr) => {
@@ -679,7 +678,7 @@ mod tests {
         ($name:ident, $text:expr, $err:expr) => {
             #[test]
             fn $name() {
-                assert_eq!(Color::from_str($text).unwrap_err().to_string(), $err);
+                assert_eq!(Color::from_str($text).unwrap_err(), $err);
             }
         };
     }
@@ -687,48 +686,48 @@ mod tests {
     test_err!(
         not_a_color_1,
         "text",
-        "invalid value"
+        Error::InvalidValue
     );
 
     test_err!(
         icc_color_not_supported_1,
         "#CD853F icc-color(acmecmyk, 0.11, 0.48, 0.83, 0.00)",
-        "unexpected data at position 9"
+        Error::UnexpectedData(8)
     );
 
     test_err!(
         icc_color_not_supported_2,
         "red icc-color(acmecmyk, 0.11, 0.48, 0.83, 0.00)",
-        "unexpected data at position 5"
+        Error::UnexpectedData(4)
     );
 
     test_err!(
         invalid_input_1,
         "rgb(-0\x0d",
-        "unexpected end of stream"
+        Error::UnexpectedEnd
     );
 
     test_err!(
         invalid_input_2,
         "#9ߞpx! ;",
-        "invalid value"
+        Error::InvalidValue
     );
 
     test_err!(
         rgba_with_percent_alpha,
         "rgba(10, 20, 30, 5%)",
-        "expected ')' not '%' at position 19"
+        Error::UnexpectedData(18)
     );
 
     test_err!(
         rgb_mixed_units,
         "rgb(140%, -10mm, 130pt)",
-        "invalid number at position 14"
+        Error::InvalidNumber(13)
     );
 
     test_err!(
         hwb_with_commas,
         "hwb(150, 20%, 10%)",
-        "invalid number at position 8"
+        Error::InvalidNumber(7)
     );
 }

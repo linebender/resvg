@@ -3,7 +3,7 @@
 
 use crate::directional_position::DirectionalPosition;
 use crate::stream::Stream;
-use crate::{Length, LengthUnit};
+use crate::{Error, Length, LengthUnit};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Position {
@@ -61,44 +61,15 @@ impl TransformOrigin {
     }
 }
 
-/// List of possible [`TransformOrigin`] parsing errors.
-#[derive(Clone, Copy, Debug)]
-pub enum TransformOriginError {
-    /// One of the numbers is invalid.
-    MissingParameters,
-    /// One of the parameters is invalid.
-    InvalidParameters,
-    /// z-index is not a percentage.
-    ZIndexIsPercentage,
-}
-
-impl core::fmt::Display for TransformOriginError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match *self {
-            Self::MissingParameters => {
-                write!(f, "transform origin doesn't have enough parameters")
-            }
-            Self::InvalidParameters => {
-                write!(f, "transform origin has invalid parameters")
-            }
-            Self::ZIndexIsPercentage => {
-                write!(f, "z-index cannot be a percentage")
-            }
-        }
-    }
-}
-
-impl core::error::Error for TransformOriginError {}
-
 impl core::str::FromStr for TransformOrigin {
-    type Err = TransformOriginError;
+    type Err = Error;
 
-    fn from_str(text: &str) -> Result<Self, TransformOriginError> {
+    fn from_str(text: &str) -> Result<Self, Error> {
         let mut stream = Stream::from(text);
         stream.skip_spaces();
 
         if stream.at_end() {
-            return Err(TransformOriginError::MissingParameters);
+            return Err(Error::UnexpectedEnd);
         }
 
         let parse_part = |stream: &mut Stream<'_>| {
@@ -111,7 +82,7 @@ impl core::str::FromStr for TransformOrigin {
             }
         };
 
-        let p1 = parse_part(&mut stream).ok_or(TransformOriginError::InvalidParameters)?;
+        let p1 = parse_part(&mut stream).ok_or(Error::InvalidValue)?;
         let mut second_arg = None;
         let mut third_arg = None;
 
@@ -119,25 +90,20 @@ impl core::str::FromStr for TransformOrigin {
 
         if !stream.at_end() {
             stream.eat(",");
-            second_arg =
-                Some(parse_part(&mut stream).ok_or(TransformOriginError::InvalidParameters)?);
+            second_arg = Some(parse_part(&mut stream).ok_or(Error::InvalidValue)?);
         }
 
         stream.skip_spaces();
 
         if !stream.at_end() {
             stream.eat(",");
-            third_arg = Some(
-                stream
-                    .parse_length()
-                    .map_err(|_| TransformOriginError::InvalidParameters)?,
-            );
+            third_arg = Some(stream.parse_length().map_err(|_| Error::InvalidValue)?);
         }
 
         stream.skip_spaces();
 
         if !stream.at_end() {
-            return Err(TransformOriginError::InvalidParameters);
+            return Err(Error::InvalidValue);
         }
 
         let result = match (second_arg, third_arg) {
@@ -153,7 +119,7 @@ impl core::str::FromStr for TransformOrigin {
             (Some(p2), length) => {
                 if let Some(length) = length {
                     if length.unit == LengthUnit::Percent {
-                        return Err(TransformOriginError::ZIndexIsPercentage);
+                        return Err(Error::InvalidValue);
                     }
                 }
 
@@ -175,7 +141,7 @@ impl core::str::FromStr for TransformOrigin {
                     } else if p1.is_vertical() && p2.is_horizontal() {
                         Self::new(p2.into(), p1.into(), length)
                     } else {
-                        return Err(TransformOriginError::InvalidParameters);
+                        return Err(Error::InvalidValue);
                     }
                 }
             }
@@ -189,7 +155,6 @@ impl core::str::FromStr for TransformOrigin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::ToString;
     use core::str::FromStr;
 
     macro_rules! test {
@@ -226,16 +191,16 @@ mod tests {
         ($name:ident, $text:expr, $result:expr) => (
             #[test]
             fn $name() {
-                assert_eq!(TransformOrigin::from_str($text).unwrap_err().to_string(), $result);
+                assert_eq!(TransformOrigin::from_str($text).unwrap_err(), $result);
             }
         )
     }
 
-    test_err!(parse_err_1, "", "transform origin doesn't have enough parameters");
-    test_err!(parse_err_2, "some", "transform origin has invalid parameters");
-    test_err!(parse_err_3, "center some", "transform origin has invalid parameters");
-    test_err!(parse_err_4, "left right", "transform origin has invalid parameters");
-    test_err!(parse_err_5, "left top 3%", "z-index cannot be a percentage");
-    test_err!(parse_err_6, " ", "transform origin doesn't have enough parameters");
-    test_err!(parse_err_7, "-", "transform origin has invalid parameters");
+    test_err!(parse_err_1, "", Error::UnexpectedEnd);
+    test_err!(parse_err_2, "some", Error::InvalidValue);
+    test_err!(parse_err_3, "center some", Error::InvalidValue);
+    test_err!(parse_err_4, "left right", Error::InvalidValue);
+    test_err!(parse_err_5, "left top 3%", Error::InvalidValue);
+    test_err!(parse_err_6, " ", Error::UnexpectedEnd);
+    test_err!(parse_err_7, "-", Error::InvalidValue);
 }

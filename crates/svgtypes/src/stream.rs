@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use crate::Error;
-use alloc::string::ToString;
-use alloc::vec;
 
 fn is_name_start(c: char) -> bool {
     c == '_' || c.is_ascii_alphabetic() || is_non_ascii_ident(c)
@@ -61,7 +59,7 @@ impl<'a> Stream<'a> {
         s.skip_spaces();
 
         if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
+            return Err(Error::UnexpectedData(s.pos()));
         }
 
         Ok(value)
@@ -71,25 +69,6 @@ impl<'a> Stream<'a> {
     #[inline]
     pub fn pos(&self) -> usize {
         self.pos
-    }
-
-    /// Calculates the current position in chars.
-    pub fn calc_char_pos(&self) -> usize {
-        self.calc_char_pos_at(self.pos)
-    }
-
-    /// Calculates the current position in chars.
-    pub fn calc_char_pos_at(&self, byte_pos: usize) -> usize {
-        let mut pos = 1;
-        for (idx, _) in self.text.char_indices() {
-            if idx >= byte_pos {
-                break;
-            }
-
-            pos += 1;
-        }
-
-        pos
     }
 
     /// Sets current position equal to the end.
@@ -145,16 +124,11 @@ impl<'a> Stream<'a> {
     /// Skips `text`, which has to be next.
     pub fn expect(&mut self, text: &str) -> Result<(), Error> {
         if self.at_end() {
-            return Err(Error::UnexpectedEndOfStream);
+            return Err(Error::UnexpectedEnd);
         }
 
         if !self.eat(text) {
-            let actual = self.rest().chars().take(text.len()).collect();
-
-            return Err(Error::InvalidString(
-                vec![actual, text.to_string()],
-                self.calc_char_pos(),
-            ));
+            return Err(Error::UnexpectedData(self.pos));
         }
 
         Ok(())
@@ -189,16 +163,12 @@ impl<'a> Stream<'a> {
     }
 
     /// Parses a single [ident](https://drafts.csswg.org/css-syntax-3/#typedef-ident-token).
-    ///
-    /// # Errors
-    ///
-    /// - `InvalidIdent`
     pub fn parse_ident(&mut self) -> Result<&'a str, Error> {
         let rest = self.rest();
         let name = rest.strip_prefix('-').unwrap_or(rest);
 
         if !name.starts_with(|c| c == '-' || is_name_start(c)) {
-            return Err(Error::InvalidIdent);
+            return Err(Error::InvalidValue);
         }
 
         let len = rest.find(|c| !is_name_char(c)).unwrap_or(rest.len());
@@ -212,16 +182,11 @@ impl<'a> Stream<'a> {
     }
 
     /// Parses a single [quoted string](https://drafts.csswg.org/css-syntax-3/#typedef-string-token)
-    ///
-    /// # Errors
-    ///
-    /// - `UnexpectedEndOfStream`
-    /// - `InvalidValue`
     pub fn parse_quoted_string(&mut self) -> Result<&'a str, Error> {
         let quote = match self.peek() {
             Some(c @ (b'\'' | b'"')) => c,
             Some(_) => return Err(Error::InvalidValue),
-            None => return Err(Error::UnexpectedEndOfStream),
+            None => return Err(Error::UnexpectedEnd),
         };
         self.advance(1);
 
@@ -233,7 +198,7 @@ impl<'a> Stream<'a> {
         });
 
         if self.at_end() {
-            return Err(Error::UnexpectedEndOfStream);
+            return Err(Error::UnexpectedEnd);
         }
 
         self.advance(1);
@@ -251,7 +216,7 @@ impl<'a> Stream<'a> {
     /// Parses number or percent from a list of numbers and/or percents.
     pub fn parse_list_number_or_percent(&mut self) -> Result<f64, Error> {
         if self.at_end() {
-            return Err(Error::UnexpectedEndOfStream);
+            return Err(Error::UnexpectedEnd);
         }
 
         let l = self.parse_number_or_percent()?;

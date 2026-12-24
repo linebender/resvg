@@ -80,7 +80,7 @@ impl Stream<'_> {
     /// Parses angle from a list of numbers.
     pub fn parse_list_angle(&mut self) -> Result<Angle, Error> {
         if self.at_end() {
-            return Err(Error::UnexpectedEndOfStream);
+            return Err(Error::UnexpectedEnd);
         }
 
         let a = self.parse_angle()?;
@@ -93,7 +93,6 @@ impl Stream<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::ToString;
     use core::str::FromStr;
 
     macro_rules! test_p {
@@ -116,13 +115,11 @@ mod tests {
     fn err_1() {
         let mut s = Stream::from("1q");
         assert_eq!(s.parse_angle().unwrap(), Angle::new(1.0, AngleUnit::Degrees));
-        assert_eq!(s.parse_angle().unwrap_err().to_string(),
-                   "invalid number at position 2");
+        assert_eq!(s.parse_angle().unwrap_err(), Error::InvalidNumber(1));
     }
 
     #[test]
     fn err_2() {
-        assert_eq!(Angle::from_str("1degq").unwrap_err().to_string(),
-                   "unexpected data at position 5");
+        assert_eq!(Angle::from_str("1degq").unwrap_err(), Error::UnexpectedData(4));
     }
 }
