@@ -114,30 +114,31 @@ pub(crate) fn resolve_font_size(node: SvgNode, state: &converter::State) -> f32 
                 }
             }
         } else if let Some(name) = n.attribute(AId::FontSize) {
-            font_size = convert_named_font_size(name, font_size);
+            font_size = convert_named_font_size(name, font_size, state.opt.font_size);
         }
     }
 
     font_size
 }
 
-fn convert_named_font_size(name: &str, parent_font_size: f32) -> f32 {
-    let factor = match name {
-        "xx-small" => -3,
-        "x-small" => -2,
-        "small" => -1,
-        "medium" => 0,
-        "large" => 1,
-        "x-large" => 2,
-        "xx-large" => 3,
-        "smaller" => -1,
-        "larger" => 1,
+/// Resolves the [keywords] of `font-size`.
+///
+/// [keywords]: https://www.w3.org/TR/css-fonts-4/#absolute-size-mapping
+fn convert_named_font_size(name: &str, parent_font_size: f32, medium_font_size: f32) -> f32 {
+    match name {
+        "xx-small" => medium_font_size * 3.0 / 5.0,
+        "x-small" => medium_font_size * 3.0 / 4.0,
+        "small" => medium_font_size * 8.0 / 9.0,
+        "medium" => medium_font_size,
+        "large" => medium_font_size * 6.0 / 5.0,
+        "x-large" => medium_font_size * 3.0 / 2.0,
+        "xx-large" => medium_font_size * 2.0,
+        "xxx-large" => medium_font_size * 3.0,
+        "smaller" => parent_font_size / 1.2,
+        "larger" => parent_font_size * 1.2,
         _ => {
             log::warn!("Invalid 'font-size' value: '{}'.", name);
-            0
+            parent_font_size
         }
-    };
-
-    // 'On a computer screen a scaling factor of 1.2 is suggested between adjacent indexes.'
-    parent_font_size * 1.2f32.powi(factor)
+    }
 }
