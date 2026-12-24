@@ -875,7 +875,6 @@ pub(crate) struct ShapingContext {
     analysis: parley_engine::Analysis,
     shaper: parley_engine::Shaper,
     shaped: parley_engine::ShapedText,
-    glyphs: Vec<parley_engine::Glyph>,
 }
 
 #[derive(PartialEq)]
@@ -983,7 +982,6 @@ fn process_chunk(
         analysis,
         shaper,
         shaped,
-        glyphs,
     } = ctx;
 
     analyzer.analyze(
@@ -1057,6 +1055,7 @@ fn process_chunk(
     reorder_visually(&mut atoms, |(_, _, level)| *level);
 
     let mut clusters = Vec::with_capacity(atoms.len());
+    let mut glyphs = Vec::new();
     for (run_idx, atom, _) in atoms {
         let run = &runs[run_idx];
         let slice = shaped.run_slice(run_idx as u32);
@@ -1065,14 +1064,20 @@ fn process_chunk(
         };
 
         glyphs.clear();
-        let shaped_clusters = atom.shaped_clusters_range();
-        if run.bidi_level.is_rtl() {
-            for idx in shaped_clusters.rev() {
-                glyphs.extend(slice.shaped_cluster_glyphs(idx));
+        let mut shaped_clusters = atom.shaped_clusters_range();
+        let visual_order = std::iter::from_fn(|| {
+            if run.bidi_level.is_rtl() {
+                shaped_clusters.next_back()
+            } else {
+                shaped_clusters.next()
             }
-        } else {
-            for idx in shaped_clusters {
-                glyphs.extend(slice.shaped_cluster_glyphs(idx));
+        });
+        for idx in visual_order {
+            let chars = shaped.shaped_clusters()[idx as usize].chars_range();
+            let cluster_text = &text[slice.text_byte_range(chars)];
+            for (i, glyph) in slice.shaped_cluster_glyphs(idx).enumerate() {
+                // For multi-glyph shaped clusters, we let the first glyph carry the text.
+                glyphs.push((glyph, if i == 0 { cluster_text } else { "" }));
             }
         }
         if glyphs.is_empty() {
@@ -1082,7 +1087,7 @@ fn process_chunk(
         let char_range = atom.char_range();
         let span_idx = usize::from(shaped.characters()[char_range.start as usize].style_index);
         clusters.push(form_glyph_cluster(
-            glyphs,
+            &glyphs,
             font,
             char_range.start as usize,
             span_idx,
@@ -1408,7 +1413,7 @@ fn apply_word_spacing(chunk: &TextChunk, clusters: &mut [GlyphCluster]) {
 }
 
 fn form_glyph_cluster(
-    glyphs: &[parley_engine::Glyph],
+    glyphs: &[(parley_engine::Glyph, &str)],
     font: &ResolvedFont,
     char_idx: usize,
     span_idx: usize,
@@ -1423,11 +1428,11 @@ fn form_glyph_cluster(
 
     let mut positioned_glyphs = vec![];
 
-    if glyphs.iter().any(|glyph| glyph.id == 0) {
+    if glyphs.iter().any(|(glyph, _)| glyph.id == 0) {
         log::warn!("No fonts with glyphs for '{}' were found.", text);
     }
 
-    for glyph in glyphs {
+    for (glyph, glyph_text) in glyphs {
         positioned_glyphs.push(PositionedGlyph {
             glyph_ts: Transform::from_translate(x + glyph.x, glyph.y),
             // Will be set later.
@@ -1437,7 +1442,7 @@ fn form_glyph_cluster(
             units_per_em: font.units_per_em.get(),
             font_size,
             font: font.key,
-            text: text.to_string(),
+            text: glyph_text.to_string(),
             id: GlyphId(glyph.id),
         });
 
