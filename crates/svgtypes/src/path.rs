@@ -987,7 +987,10 @@ impl SimplifyingPathParser<'_> {
 
                 match kurbo::Arc::from_svg_arc(&svg_arc) {
                     Some(arc) => {
-                        arc.to_cubic_beziers(0.1, |p1, p2, p| {
+                        // The number of curves grows with the ratio of radius and tolerance.
+                        let tolerance = (arc.radii.hypot() * 1e-9).max(0.1);
+
+                        arc.to_cubic_beziers(tolerance, |p1, p2, p| {
                             self.buffer.push(SimplePathSegment::CurveTo {
                                 x1: p1.x,
                                 y1: p1.y,
@@ -1081,6 +1084,12 @@ mod simple_tests {
     fn long_run_of_close_paths() {
         let text = alloc::format!("M 10 20 L 30 40 {}", "Z".repeat(100_000));
         assert_eq!(SimplifyingPathParser::from(text.as_str()).count(), 3);
+    }
+
+    #[test]
+    fn huge_arc() {
+        let parser = SimplifyingPathParser::from("M 0 0 A 1 1 0 0 1 1e60 0");
+        assert!(parser.count() < 50);
     }
 
     test!(relative_move_to, "m 30 40 110 120 -20 -130",
