@@ -773,12 +773,16 @@ impl SimplifyingPathParser<'_> {
                     sweep,
                 };
 
-                if let Some(arc) = Arc::from_svg_arc(&arc) {
-                    // The number of curves grows with the ratio of radius and tolerance.
-                    let tolerance = (arc.radii.hypot() * 1e-9).max(0.1);
-                    arc.to_cubic_beziers(tolerance, |p1, p2, p| push(curve_to(p1, p2, p)));
-                } else {
-                    push(line_to(arc.to));
+                // An arc with identical end points is omitted. The conversion treats points as
+                // identical if their squared distance underflows.
+                if current.distance_squared(arc.to) > 1e-100 {
+                    if let Some(arc) = Arc::from_svg_arc(&arc) {
+                        // The number of curves grows with the ratio of radius and tolerance.
+                        let tolerance = (arc.radii.hypot() * 1e-9).max(0.1);
+                        arc.to_cubic_beziers(tolerance, |p1, p2, p| push(curve_to(p1, p2, p)));
+                    } else {
+                        push(line_to(arc.to));
+                    }
                 }
 
                 arc.to
@@ -971,6 +975,15 @@ mod simple_tests {
         SimplePathSegment::ClosePath,
         SimplePathSegment::MoveTo { x: 10.0, y: 20.0 },
         SimplePathSegment::LineTo { x: 50.0, y: 60.0 }
+    );
+
+    test!(arc_to_identical_point, "M 10 20 A 5 5 0 0 1 10 20 h 5",
+        SimplePathSegment::MoveTo { x: 10.0, y: 20.0 },
+        SimplePathSegment::LineTo { x: 15.0, y: 20.0 }
+    );
+
+    test!(arc_to_almost_identical_point, "M 0 0 A 1 1 0 0 1 1e-200 0",
+        SimplePathSegment::MoveTo { x: 0.0, y: 0.0 }
     );
 
     #[test]
