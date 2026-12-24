@@ -47,6 +47,9 @@ jobs:
     - name: Test
       run: cargo test --all --release
 
+    - name: Build svgtypes without `std`
+      run: cargo check -p svgtypes --no-default-features --features libm
+
     - name: Build C API
       working-directory: crates/c-api
       run: cargo build
