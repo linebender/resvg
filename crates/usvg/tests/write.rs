@@ -1,9 +1,9 @@
 // Copyright 2023 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
-static GLOBAL_FONTS: Lazy<usvg::FontdbResolver> = Lazy::new(|| {
+static GLOBAL_FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
     let mut fontdb = usvg::fontdb::Database::new();
     fontdb.load_fonts_dir("../resvg/tests/fonts");
     fontdb.set_serif_family("Noto Serif");
