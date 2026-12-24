@@ -1482,6 +1482,8 @@ use crate::render;
 #[test] fn text_color_font_cbdt() { assert_eq!(render("tests/text/color-font/cbdt"), 0); }
 #[test] fn text_color_font_colrv0() { assert_eq!(render("tests/text/color-font/colrv0"), 0); }
 #[test] fn text_color_font_colrv1() { assert_eq!(render("tests/text/color-font/colrv1"), 0); }
+#[test] fn text_color_font_compound_emoji_fallback() { assert_eq!(render("tests/text/color-font/compound-emoji-fallback"), 0); }
+#[test] fn text_color_font_compound_emoji_in_tspan() { assert_eq!(render("tests/text/color-font/compound-emoji-in-tspan"), 0); }
 #[test] fn text_color_font_compound_emojis_and_coordinates_list() { assert_eq!(render("tests/text/color-font/compound-emojis-and-coordinates-list"), 0); }
 #[test] fn text_color_font_compound_emojis() { assert_eq!(render("tests/text/color-font/compound-emojis"), 0); }
 #[test] fn text_color_font_mixed_text_rtl() { assert_eq!(render("tests/text/color-font/mixed-text-rtl"), 0); }
@@ -1520,6 +1522,11 @@ use crate::render;
 #[test] fn text_font_family_double_quoted() { assert_eq!(render("tests/text/font-family/double-quoted"), 0); }
 #[test] fn text_font_family_fallback_1() { assert_eq!(render("tests/text/font-family/fallback-1"), 0); }
 #[test] fn text_font_family_fallback_2() { assert_eq!(render("tests/text/font-family/fallback-2"), 0); }
+#[test] fn text_font_family_fallback_does_not_depend_on_earlier_text() { assert_eq!(render("tests/text/font-family/fallback-does-not-depend-on-earlier-text"), 0); }
+#[test] fn text_font_family_fallback_for_a_combining_sequence() { assert_eq!(render("tests/text/font-family/fallback-for-a-combining-sequence"), 0); }
+#[test] fn text_font_family_fallback_for_the_second_missing_character() { assert_eq!(render("tests/text/font-family/fallback-for-the-second-missing-character"), 0); }
+#[test] fn text_font_family_fallback_ignores_a_zero_width_joiner() { assert_eq!(render("tests/text/font-family/fallback-ignores-a-zero-width-joiner"), 0); }
+#[test] fn text_font_family_fallback_keeps_supported_characters() { assert_eq!(render("tests/text/font-family/fallback-keeps-supported-characters"), 0); }
 #[test] fn text_font_family_fallback_skips_last_resort_font() { assert_eq!(render("tests/text/font-family/fallback-skips-last-resort-font"), 0); }
 #[test] fn text_font_family_fantasy() { assert_eq!(render("tests/text/font-family/fantasy"), 0); }
 #[test] fn text_font_family_font_list() { assert_eq!(render("tests/text/font-family/font-list"), 0); }
@@ -1644,6 +1651,7 @@ use crate::render;
 #[test] fn text_text_glyph_splitting() { assert_eq!(render("tests/text/text/glyph-splitting"), 0); }
 #[test] fn text_text_ligatures_handling_in_mixed_fonts_1() { assert_eq!(render("tests/text/text/ligatures-handling-in-mixed-fonts-1"), 0); }
 #[test] fn text_text_ligatures_handling_in_mixed_fonts_2() { assert_eq!(render("tests/text/text/ligatures-handling-in-mixed-fonts-2"), 0); }
+#[test] fn text_text_mixed_scripts_in_one_run() { assert_eq!(render("tests/text/text/mixed-scripts-in-one-run"), 0); }
 #[test] fn text_text_mm_coordinates() { assert_eq!(render("tests/text/text/mm-coordinates"), 0); }
 #[test] fn text_text_nested() { assert_eq!(render("tests/text/text/nested"), 0); }
 #[test] fn text_text_no_coordinates() { assert_eq!(render("tests/text/text/no-coordinates"), 0); }
@@ -1659,6 +1667,7 @@ use crate::render;
 #[test] fn text_text_rotate_with_multiple_values() { assert_eq!(render("tests/text/text/rotate-with-multiple-values"), 0); }
 #[test] fn text_text_rotate() { assert_eq!(render("tests/text/text/rotate"), 0); }
 #[test] fn text_text_simple_case() { assert_eq!(render("tests/text/text/simple-case"), 0); }
+#[test] fn text_text_trailing_whitespace_in_an_embedding() { assert_eq!(render("tests/text/text/trailing-whitespace-in-an-embedding"), 0); }
 #[test] fn text_text_transform() { assert_eq!(render("tests/text/text/transform"), 0); }
 #[test] fn text_text_x_and_y_with_dx_and_dy_lists() { assert_eq!(render("tests/text/text/x-and-y-with-dx-and-dy-lists"), 0); }
 #[test] fn text_text_x_and_y_with_dx_and_dy() { assert_eq!(render("tests/text/text/x-and-y-with-dx-and-dy"), 0); }

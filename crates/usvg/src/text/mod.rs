@@ -80,10 +80,14 @@ pub trait FontResolver {
     /// Selects a face to fall back to for `c`, which none of the faces in
     /// `used` supports.
     ///
-    /// `used` lists the faces already tried, starting with the face selected
-    /// for `font`. The returned face should support `c` and match the style of
-    /// that first face as closely as possible. Returning `None` or a face from
-    /// `used` ends the fallback for the remaining characters.
+    /// `used` contains the face [`select_font`] returned for `font`. The
+    /// returned face should support `c` and match the style of that face as
+    /// closely as possible. Returning `None` or a face from `used` leaves `c`
+    /// without a fallback.
+    ///
+    /// This is called at most once per `font` and `c` for each parsed tree.
+    ///
+    /// [`select_font`]: Self::select_font
     fn select_fallback(&self, c: char, font: &Font, used: &[FontKey]) -> Option<FontKey>;
 
     /// Returns the data of a face returned by one of the selection methods.
@@ -110,7 +114,8 @@ pub(crate) fn convert(
     resolver: &dyn FontResolver,
     cache: &mut Cache,
 ) -> Option<()> {
-    let (text_fragments, bbox) = layout::layout_text(text, resolver, &mut cache.fonts)?;
+    let (text_fragments, bbox) =
+        layout::layout_text(text, resolver, &mut cache.fonts, &mut cache.shaping)?;
     for glyph in text_fragments
         .iter()
         .flat_map(|span| &span.positioned_glyphs)
