@@ -121,16 +121,10 @@ fn render_layer(
     } else {
         // The bounding box for groups with filters is special and should not be expanded by 2px,
         // because it's already acting as a clipping region.
-        let bbox = tiny_skia::IntRect::from_xywh(
-            bbox.x().floor() as i32,
-            bbox.y().floor() as i32,
-            bbox.width().ceil().max(1.0) as u32,
-            bbox.height().ceil().max(1.0) as u32,
-        )?;
-        // Make sure our filter region is not bigger than 4x the canvas size.
+        // Make sure our filter region is not bigger than 5x the canvas size.
         // This is required mainly to prevent huge filter regions that would tank the performance.
         // It should not affect the final result in any way.
-        crate::geom::fit_to_rect(bbox, ctx.max_bbox)?
+        crate::geom::fit_to_rect(bbox.to_rect().round_out()?, ctx.max_bbox)?
     };
 
     // Without filters, every pixel of the layer only affects the same pixel of the target,
