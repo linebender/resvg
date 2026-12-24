@@ -267,7 +267,7 @@ fn conv_dasharray(node: SvgNode, state: &converter::State) -> Option<Vec<f32>> {
     let list = super::units::convert_list(node, AId::StrokeDasharray, state)?;
 
     // `A negative value is an error`
-    if list.iter().any(|n| n.is_sign_negative()) {
+    if list.iter().any(|n| *n < 0.0) {
         return None;
     }
 
