@@ -76,17 +76,6 @@ impl Stream<'_> {
         let (_, unit) = UNITS.iter().find(|(name, _)| self.eat(name))?;
         Some(*unit)
     }
-
-    /// Parses angle from a list of numbers.
-    pub fn parse_list_angle(&mut self) -> Result<Angle, Error> {
-        if self.at_end() {
-            return Err(Error::UnexpectedEnd);
-        }
-
-        let a = self.parse_angle()?;
-        self.skip_separator();
-        Ok(a)
-    }
 }
 
 #[rustfmt::skip]
