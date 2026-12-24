@@ -73,24 +73,18 @@ impl Stream<'_> {
             self.skip_digits();
         }
 
-        if let Ok(c) = self.curr_byte() {
-            if matches!(c, b'e' | b'E') {
-                let c2 = self.next_byte()?;
-                // Check for `em`/`ex`.
-                if c2 != b'm' && c2 != b'x' {
-                    self.advance(1);
+        // Consume exponent. Without digits, `e` belongs to a unit like `em`.
+        let mut exponent = *self;
+        if matches!(exponent.curr_byte(), Ok(b'e' | b'E')) {
+            exponent.advance(1);
 
-                    match self.curr_byte()? {
-                        b'+' | b'-' => {
-                            self.advance(1);
-                            self.skip_digits();
-                        }
-                        b'0'..=b'9' => self.skip_digits(),
-                        _ => {
-                            return Err(Error::InvalidNumber(0));
-                        }
-                    }
-                }
+            if exponent.curr_byte().is_ok_and(|c| c.is_sign()) {
+                exponent.advance(1);
+            }
+
+            if exponent.curr_byte().is_ok_and(|c| c.is_digit()) {
+                exponent.skip_digits();
+                *self = exponent;
             }
         }
 
@@ -201,7 +195,9 @@ mod tests {
     test_p!(parse_21, "12345678901234567890", 12345678901234567000.0);
     test_p!(parse_22, "0.", 0.0);
     test_p!(parse_23, "1.3e-2", 0.013);
-    // test_number!(parse_24, "1e", 1.0); // TODO: this
+    test_p!(parse_24, "1e", 1.0);
+    test_p!(parse_25, "1e+", 1.0);
+    test_p!(parse_26, "1Em", 1.0);
 
     macro_rules! test_p_err {
         ($name:ident, $text:expr) => (
