@@ -50,6 +50,23 @@ impl<'a> From<&'a str> for Stream<'a> {
 }
 
 impl<'a> Stream<'a> {
+    /// Parses the whole text with `f`, except for white space around the value.
+    pub fn parse_all<T>(
+        text: &'a str,
+        f: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut s = Self::from(text);
+        s.skip_spaces();
+        let value = f(&mut s)?;
+        s.skip_spaces();
+
+        if !s.at_end() {
+            return Err(Error::UnexpectedData(s.calc_char_pos()));
+        }
+
+        Ok(value)
+    }
+
     /// Returns the current position in bytes.
     #[inline]
     pub fn pos(&self) -> usize {

@@ -53,14 +53,7 @@ impl core::str::FromStr for DirectionalPosition {
 
     #[inline]
     fn from_str(text: &str) -> Result<Self, Error> {
-        let mut s = Stream::from(text);
-        let dir_pos = s.parse_directional_position()?;
-
-        if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
-        }
-
-        Ok(dir_pos)
+        Stream::parse_all(text, Stream::parse_directional_position)
     }
 }
 
@@ -115,6 +108,7 @@ mod tests {
     test_p!(parse_3,  "center", DirectionalPosition::Center);
     test_p!(parse_4,  "top", DirectionalPosition::Top);
     test_p!(parse_5,  "bottom", DirectionalPosition::Bottom);
+    test_p!(trailing_space,  "bottom ", DirectionalPosition::Bottom);
 
     #[test]
     fn parse_6() {

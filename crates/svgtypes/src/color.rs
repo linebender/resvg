@@ -86,17 +86,7 @@ impl core::str::FromStr for Color {
     /// [details]: https://lists.w3.org/Archives/Public/www-svg/2014Jan/0109.html
     /// [css-color-4-hex]: https://www.w3.org/TR/css-color-4/#hex-notation
     fn from_str(text: &str) -> Result<Self, Error> {
-        let mut s = Stream::from(text);
-        let color = s.parse_color()?;
-
-        // Check that we are at the end of the stream. Otherwise color can be followed by icccolor,
-        // which is not supported.
-        s.skip_spaces();
-        if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
-        }
-
-        Ok(color)
+        Stream::parse_all(text, Stream::parse_color)
     }
 }
 

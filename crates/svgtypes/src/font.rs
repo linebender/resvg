@@ -11,15 +11,7 @@ use core::fmt::Display;
 
 /// Parses a list of font families and generic families from a string.
 pub fn parse_font_families(text: &str) -> Result<Vec<FontFamily>, Error> {
-    let mut s = Stream::from(text);
-    let font_families = s.parse_font_families()?;
-
-    s.skip_spaces();
-    if !s.at_end() {
-        return Err(Error::UnexpectedData(s.calc_char_pos()));
-    }
-
-    Ok(font_families)
+    Stream::parse_all(text, Stream::parse_font_families)
 }
 
 /// A type of font family.

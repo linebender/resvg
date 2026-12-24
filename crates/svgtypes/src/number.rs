@@ -13,14 +13,7 @@ impl core::str::FromStr for Number {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let mut s = Stream::from(text);
-        let n = s.parse_number()?;
-        s.skip_spaces();
-        if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
-        }
-
-        Ok(Self(n))
+        Stream::parse_all(text, Stream::parse_number).map(Self)
     }
 }
 

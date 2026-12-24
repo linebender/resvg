@@ -47,14 +47,7 @@ impl core::str::FromStr for Angle {
 
     #[inline]
     fn from_str(text: &str) -> Result<Self, Error> {
-        let mut s = Stream::from(text);
-        let l = s.parse_angle()?;
-
-        if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
-        }
-
-        Ok(Self::new(l.number, l.unit))
+        Stream::parse_all(text, Stream::parse_angle)
     }
 }
 
@@ -117,6 +110,7 @@ mod tests {
     test_p!(parse_3,  "1grad", Angle::new(1.0, AngleUnit::Gradians));
     test_p!(parse_4,  "1rad", Angle::new(1.0, AngleUnit::Radians));
     test_p!(parse_5,  "1turn", Angle::new(1.0, AngleUnit::Turns));
+    test_p!(trailing_space,  "1turn ", Angle::new(1.0, AngleUnit::Turns));
 
     #[test]
     fn err_1() {

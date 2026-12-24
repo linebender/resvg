@@ -39,41 +39,32 @@ impl core::str::FromStr for AspectRatio {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self, Error> {
-        let mut s = Stream::from(text);
-
-        s.skip_spaces();
-
-        let start = s.pos();
-        let align = s.consume_ascii_ident();
-        let align = match align {
-            "none" => Align::None,
-            "xMinYMin" => Align::XMinYMin,
-            "xMidYMin" => Align::XMidYMin,
-            "xMaxYMin" => Align::XMaxYMin,
-            "xMinYMid" => Align::XMinYMid,
-            "xMidYMid" => Align::XMidYMid,
-            "xMaxYMid" => Align::XMaxYMid,
-            "xMinYMax" => Align::XMinYMax,
-            "xMidYMax" => Align::XMidYMax,
-            "xMaxYMax" => Align::XMaxYMax,
-            _ => return Err(Error::UnexpectedData(s.calc_char_pos_at(start))),
-        };
-
-        s.skip_spaces();
-
-        let mut slice = false;
-        if !s.at_end() {
+        Stream::parse_all(text, |s| {
             let start = s.pos();
-            let v = s.consume_ascii_ident();
-            match v {
-                "meet" => {}
-                "slice" => slice = true,
-                "" => {}
+            let align = match s.consume_ascii_ident() {
+                "none" => Align::None,
+                "xMinYMin" => Align::XMinYMin,
+                "xMidYMin" => Align::XMidYMin,
+                "xMaxYMin" => Align::XMaxYMin,
+                "xMinYMid" => Align::XMinYMid,
+                "xMidYMid" => Align::XMidYMid,
+                "xMaxYMid" => Align::XMaxYMid,
+                "xMinYMax" => Align::XMinYMax,
+                "xMidYMax" => Align::XMidYMax,
+                "xMaxYMax" => Align::XMaxYMax,
                 _ => return Err(Error::UnexpectedData(s.calc_char_pos_at(start))),
             };
-        }
 
-        Ok(Self { align, slice })
+            s.skip_spaces();
+            let start = s.pos();
+            let slice = match s.consume_ascii_ident() {
+                "" | "meet" => false,
+                "slice" => true,
+                _ => return Err(Error::UnexpectedData(s.calc_char_pos_at(start))),
+            };
+
+            Ok(Self { align, slice })
+        })
     }
 }
 
@@ -122,4 +113,10 @@ mod tests {
         align: Align::XMinYMid,
         slice: false,
     });
+
+    #[test]
+    fn trailing_data() {
+        assert_eq!(AspectRatio::from_str("xMinYMid slice foo"), Err(Error::UnexpectedData(16)));
+        assert_eq!(AspectRatio::from_str("xMinYMid , slice"), Err(Error::UnexpectedData(10)));
+    }
 }
