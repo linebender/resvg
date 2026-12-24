@@ -89,6 +89,22 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// Like `NonZeroRect::bbox_transform`, but returns `None` instead of panicking
+/// when the transformed rect is not representable, e.g. when a huge bounding
+/// box makes the size overflow to infinity, or a tiny size underflows
+/// relative to the position.
+pub(crate) fn try_bbox_transform(
+    rect: crate::NonZeroRect,
+    bbox: crate::NonZeroRect,
+) -> Option<crate::NonZeroRect> {
+    crate::NonZeroRect::from_xywh(
+        rect.x() * bbox.width() + bbox.x(),
+        rect.y() * bbox.height() + bbox.y(),
+        rect.width() * bbox.width(),
+        rect.height() * bbox.height(),
+    )
+}
+
 pub(crate) trait OptionLog {
     fn log_none<F: FnOnce()>(self, f: F) -> Self;
 }

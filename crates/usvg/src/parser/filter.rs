@@ -19,11 +19,11 @@ use crate::{
     BlendMode as SvgBlendMode, Group, NonEmptyString, NonZeroRect, Opacity, Size, Transform, Units,
 };
 
-use super::OptionLog;
 use super::converter;
 use super::paint_server::{convert_units, resolve_number};
 use super::svgtree::{AId, EId, FromValue, SvgNode};
 use super::units::convert_user_length;
+use super::{OptionLog, try_bbox_transform};
 
 impl<'a, 'input: 'a> FromValue<'a, 'input> for ColorInterpolation {
     fn parse(_: SvgNode, _: AId, value: &str) -> Option<Self> {
@@ -122,7 +122,15 @@ pub(crate) fn convert(
             }
             _ => NonZeroRect::from_xywh(-0.1, -0.1, 1.2, 1.2).unwrap(),
         };
-        let region = convert_rect(region.bbox_transform(object_bbox));
+        let Some(region) = try_bbox_transform(region, object_bbox) else {
+            log::warn!(
+                "Filter '{}' has an invalid region. Skipped.",
+                node.element_id()
+            );
+            has_invalid_filters = true;
+            continue;
+        };
+        let region = convert_rect(region);
 
         let mut filter = filtra_types::Filter::from_functions(&[function], region);
         filter.region = region;
@@ -203,7 +211,14 @@ fn convert_url(
 
     if units == Units::ObjectBoundingBox {
         if let Some(object_bbox) = object_bbox {
-            rect = rect.bbox_transform(object_bbox);
+            rect = try_bbox_transform(rect, object_bbox)
+                .log_none(|| {
+                    log::warn!(
+                        "Filter '{}' has an invalid region. Skipped.",
+                        node.element_id()
+                    );
+                })
+                .ok_or(())?;
         } else {
             log::warn!("Filters on zero-sized shapes are not allowed.");
             return Err(());
