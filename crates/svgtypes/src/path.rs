@@ -230,7 +230,7 @@ fn next_impl(s: &mut Stream<'_>, prev_cmd: &mut Option<u8>) -> Result<PathSegmen
     let start = s.pos();
 
     let has_prev_cmd = prev_cmd.is_some();
-    let first_char = s.curr_byte_unchecked();
+    let first_char = s.peek().unwrap_or_default();
 
     if !has_prev_cmd && !is_cmd(first_char) {
         return Err(Error::UnexpectedData(s.calc_char_pos_at(start)));
@@ -402,19 +402,16 @@ fn is_number_start(c: u8) -> bool {
 fn parse_flag(s: &mut Stream<'_>) -> Result<bool, Error> {
     s.skip_spaces();
 
-    let c = s.curr_byte()?;
-    match c {
-        b'0' | b'1' => {
-            s.advance(1);
-            if s.is_curr_byte_eq(b',') {
-                s.advance(1);
-            }
-            s.skip_spaces();
+    let flag = match s.peek() {
+        Some(b'0') => false,
+        Some(b'1') => true,
+        Some(_) => return Err(Error::UnexpectedData(s.calc_char_pos())),
+        None => return Err(Error::UnexpectedEndOfStream),
+    };
+    s.advance(1);
+    s.skip_separator();
 
-            Ok(c == b'1')
-        }
-        _ => Err(Error::UnexpectedData(s.calc_char_pos_at(s.pos()))),
-    }
+    Ok(flag)
 }
 
 #[rustfmt::skip]
@@ -492,6 +489,17 @@ mod tests {
             x_axis_rotation: -4.0,
             large_arc: false, sweep: true,
             x: 0.0, y: -0.1
+        }
+    );
+
+    test!(arc_to_flags_with_separators, "M 10 20 A 5 5 30 1 , 0 , 20 20",
+        PathSegment::MoveTo { abs: true, x: 10.0, y: 20.0 },
+        PathSegment::EllipticalArc {
+            abs: true,
+            rx: 5.0, ry: 5.0,
+            x_axis_rotation: 30.0,
+            large_arc: true, sweep: false,
+            x: 20.0, y: 20.0
         }
     );
 

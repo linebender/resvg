@@ -1,7 +1,7 @@
 // Copyright 2021 the SVG Types Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use crate::{ByteExt, Error, Stream, colors};
+use crate::{Error, Stream, colors};
 
 #[cfg(not(feature = "std"))]
 use kurbo::common::FloatFuncs;
@@ -118,10 +118,9 @@ impl Stream<'_> {
 
         let mut color = Color::black();
 
-        if self.curr_byte()? == b'#' {
+        if self.eat("#") {
             // See https://www.w3.org/TR/css-color-4/#hex-notation
-            self.advance(1);
-            let color_str = self.consume_bytes(|_, c| c.is_hex_digit()).as_bytes();
+            let color_str = self.take_while(|c| c.is_ascii_hexdigit()).as_bytes();
             // get color data len until first space or stream end
             match color_str.len() {
                 6 => {
@@ -158,16 +157,12 @@ impl Stream<'_> {
             // TODO: remove allocation
             let name = self.consume_ascii_ident().to_ascii_lowercase();
             if name == "rgb" || name == "rgba" {
-                self.consume_byte(b'(')?;
+                self.expect("(")?;
 
-                let mut is_percent = false;
                 let value = self.parse_number()?;
-                if self.starts_with(b"%") {
-                    self.advance(1);
-                    is_percent = true;
-                }
+                let is_percent = self.eat("%");
                 self.skip_spaces();
-                self.parse_list_separator();
+                self.eat(",");
 
                 if is_percent {
                     // The division and multiply are explicitly not collapsed, to ensure the red
@@ -182,18 +177,15 @@ impl Stream<'_> {
                 }
 
                 self.skip_spaces();
-                if !self.starts_with(b")") {
-                    if self.is_curr_byte_eq(b'/') {
-                        self.advance(1);
-                        self.skip_spaces();
-                    }
+                if self.peek() != Some(b')') {
+                    self.eat("/");
                     color.alpha = (self.parse_list_number()? * 255.0).round() as u8;
                 }
 
                 self.skip_spaces();
-                self.consume_byte(b')')?;
+                self.expect(")")?;
             } else if name == "hsl" || name == "hsla" {
-                self.consume_byte(b'(')?;
+                self.expect("(")?;
 
                 let mut hue = self.parse_list_angle()?.to_degrees();
                 hue = ((hue % 360.0) + 360.0) % 360.0;
@@ -204,18 +196,15 @@ impl Stream<'_> {
                 color = hsl_to_rgb(hue as f32 / 60.0, saturation as f32, lightness as f32);
 
                 self.skip_spaces();
-                if !self.starts_with(b")") {
-                    if self.is_curr_byte_eq(b'/') {
-                        self.advance(1);
-                        self.skip_spaces();
-                    }
+                if self.peek() != Some(b')') {
+                    self.eat("/");
                     color.alpha = (self.parse_list_number_or_percent()? * 255.0).round() as u8;
                 }
 
                 self.skip_spaces();
-                self.consume_byte(b')')?;
+                self.expect(")")?;
             } else if name == "hwb" {
-                self.consume_byte(b'(')?;
+                self.expect("(")?;
 
                 let mut hue = self.parse_angle()?.to_degrees();
                 hue = ((hue % 360.0) + 360.0) % 360.0;
@@ -226,13 +215,12 @@ impl Stream<'_> {
                 color = hwb_to_rgb(hue as f32 / 60.0, white as f32, black as f32);
 
                 self.skip_spaces();
-                if self.is_curr_byte_eq(b'/') {
-                    self.advance(1);
+                if self.eat("/") {
                     color.alpha = (self.parse_number_or_percent()? * 255.0).round() as u8;
                 }
 
                 self.skip_spaces();
-                self.consume_byte(b')')?;
+                self.expect(")")?;
             } else {
                 match colors::from_str(&name) {
                     Some(c) => {
@@ -250,9 +238,7 @@ impl Stream<'_> {
 
     fn parse_hwb_component(&mut self) -> Result<f64, Error> {
         let n = self.parse_number()?;
-        if self.starts_with(b"%") {
-            self.advance(1);
-        }
+        self.eat("%");
         Ok(n / 100.0)
     }
 }

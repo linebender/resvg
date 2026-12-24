@@ -117,14 +117,14 @@ impl core::str::FromStr for TransformOrigin {
 
         if !stream.at_end() {
             stream.skip_spaces();
-            stream.parse_list_separator();
+            stream.eat(",");
             second_arg =
                 Some(parse_part(&mut stream).ok_or(TransformOriginError::InvalidParameters)?);
         }
 
         if !stream.at_end() {
             stream.skip_spaces();
-            stream.parse_list_separator();
+            stream.eat(",");
             third_arg = Some(
                 stream
                     .parse_length()

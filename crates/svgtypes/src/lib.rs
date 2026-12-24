@@ -82,7 +82,7 @@ mod transform_origin;
 mod url;
 mod viewbox;
 
-use crate::stream::{ByteExt, Stream};
+use crate::stream::Stream;
 
 pub use crate::angle::*;
 pub use crate::aspect_ratio::*;

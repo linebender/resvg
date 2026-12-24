@@ -69,25 +69,20 @@ impl Stream<'_> {
     pub fn parse_directional_position(&mut self) -> Result<DirectionalPosition, Error> {
         self.skip_spaces();
 
-        if self.starts_with(b"left") {
-            self.advance(4);
-            Ok(DirectionalPosition::Left)
-        } else if self.starts_with(b"right") {
-            self.advance(5);
-            Ok(DirectionalPosition::Right)
-        } else if self.starts_with(b"top") {
-            self.advance(3);
-            Ok(DirectionalPosition::Top)
-        } else if self.starts_with(b"bottom") {
-            self.advance(6);
-            Ok(DirectionalPosition::Bottom)
-        } else if self.starts_with(b"center") {
-            self.advance(6);
-            Ok(DirectionalPosition::Center)
+        const POSITIONS: [(&str, DirectionalPosition); 5] = [
+            ("left", DirectionalPosition::Left),
+            ("right", DirectionalPosition::Right),
+            ("top", DirectionalPosition::Top),
+            ("bottom", DirectionalPosition::Bottom),
+            ("center", DirectionalPosition::Center),
+        ];
+
+        if let Some((_, position)) = POSITIONS.iter().find(|(name, _)| self.eat(name)) {
+            Ok(*position)
         } else {
             Err(Error::InvalidString(
                 vec![
-                    self.slice_tail().to_string(),
+                    self.rest().to_string(),
                     "left".to_string(),
                     "right".to_string(),
                     "top".to_string(),
