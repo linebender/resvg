@@ -1031,7 +1031,8 @@ impl Paint {
             }
             Paint::Pattern(patt) => {
                 let rect = if patt.units == Units::ObjectBoundingBox {
-                    patt.rect.bbox_transform(bbox)
+                    super::try_bbox_transform(patt.rect, bbox)
+                        .log_none(|| log::warn!("Pattern has an invalid size. Skipped."))?
                 } else {
                     patt.rect
                 };

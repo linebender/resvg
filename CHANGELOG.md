@@ -8,6 +8,12 @@ This changelog also contains important changes in dependencies.
 
 ## [Unreleased]
 
+### Fixed
+
+- Panic when a mask, filter or pattern rect in object-bounding-box units could not be
+  represented after transforming it by a huge or tiny bounding box. Such rects are now
+  skipped with a warning instead. (#1315)
+
 ## [0.51.0] 2026-12-07
 
 This release has an MSRV of 1.89.0 for `usvg` and `resvg` and the C API.

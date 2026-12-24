@@ -887,3 +887,21 @@ fn markers_do_not_extend_bounding_boxes() {
         path.abs_stroke_bounding_box()
     );
 }
+
+#[test]
+fn bbox_transform_with_unrepresentable_rect_does_not_panic() {
+    // The object-bounding-box rects of these mask/filter/pattern cases
+    // overflow to infinity or underflow relative to their position when
+    // transformed; parsing must skip them instead of panicking.
+    for svg in [
+        "<svg><defs><mask id='m1'></mask></defs><g><rect width='3' height='3e38' mask='url(#m1)'/></g></svg>",
+        "<svg><defs><filter id='f' height='1e-8'/></defs><rect y='5' width='1' height='1' filter='url(#f)'/></svg>",
+        "<svg><defs><pattern id='pt' width='1' height='5'><circle r='2'/></pattern></defs><g><rect width='1' height='1e38' fill='url(#pt)'/></g></svg>",
+    ] {
+        assert!(
+            usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
+                .is_ok(),
+            "{svg}"
+        );
+    }
+}

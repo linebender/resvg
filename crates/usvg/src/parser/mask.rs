@@ -7,7 +7,7 @@ use svgtypes::{Length, LengthUnit as Unit};
 
 use super::paint_server::convert_color_interpolation;
 use super::svgtree::{AId, EId, SvgNode};
-use super::{OptionLog, converter};
+use super::{OptionLog, converter, try_bbox_transform};
 use crate::{
     ColorInterpolation, Group, Mask, MaskType, Node, NonEmptyString, NonZeroRect, Transform, Units,
 };
@@ -65,7 +65,9 @@ pub(crate) fn convert(
     let mut mask_all = false;
     if units == Units::ObjectBoundingBox {
         if let Some(bbox) = object_bbox() {
-            rect = rect.bbox_transform(bbox);
+            rect = try_bbox_transform(rect, bbox).log_none(|| {
+                log::warn!("Mask '{}' has an invalid size. Skipped.", node.element_id())
+            })?;
         } else {
             // When mask units are `objectBoundingBox` and bbox is zero-sized - the whole
             // element should be masked.
