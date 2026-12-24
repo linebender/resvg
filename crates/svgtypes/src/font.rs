@@ -1,8 +1,8 @@
 // Copyright 2024 the SVG Types Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use crate::Error;
 use crate::stream::Stream;
+use crate::{Error, LengthUnit};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -111,14 +111,26 @@ impl<'a> FontShorthand<'a> {
         let mut stream = Stream::from(text);
         stream.skip_spaces();
 
-        let mut prev_pos = stream.pos();
-
         let mut font_style = None;
         let mut font_variant = None;
         let mut font_weight = None;
         let mut font_stretch = None;
 
         for _ in 0..4 {
+            let start = stream;
+
+            let is_weight = matches!(
+                stream.parse_length(),
+                Ok(l) if l.unit == LengthUnit::None && (1.0..=1000.0).contains(&l.number)
+            );
+
+            if is_weight {
+                font_weight = Some(stream.slice_back(start.pos()));
+                stream.skip_spaces();
+                continue;
+            }
+
+            stream = start;
             let ident = stream.consume_ascii_ident();
 
             match ident {
@@ -128,8 +140,7 @@ impl<'a> FontShorthand<'a> {
                 "normal" => {}
                 "small-caps" => font_variant = Some(ident),
                 "italic" | "oblique" => font_style = Some(ident),
-                "bold" | "bolder" | "lighter" | "100" | "200" | "300" | "400" | "500" | "600"
-                | "700" | "800" | "900" => font_weight = Some(ident),
+                "bold" | "bolder" | "lighter" => font_weight = Some(ident),
                 "ultra-condensed" | "extra-condensed" | "condensed" | "semi-condensed"
                 | "semi-expanded" | "expanded" | "extra-expanded" | "ultra-expanded" => {
                     font_stretch = Some(ident);
@@ -137,18 +148,21 @@ impl<'a> FontShorthand<'a> {
                 _ => {
                     // Not one of the 4 properties, so we backtrack and then start
                     // passing font size and family.
-                    stream = Stream::from(text);
-                    stream.advance(prev_pos);
+                    stream = start;
                     break;
                 }
             }
 
             stream.skip_spaces();
-            prev_pos = stream.pos();
         }
 
-        prev_pos = stream.pos();
-        if stream.peek().is_some_and(|b| b.is_ascii_digit()) {
+        if stream.at_end() {
+            return Err(Error::UnexpectedEnd);
+        }
+
+        let size_pos = stream.pos();
+
+        if stream.is_number_start() {
             // A font size such as '15pt'.
             let _ = stream.parse_length()?;
         } else {
@@ -167,17 +181,21 @@ impl<'a> FontShorthand<'a> {
                     | "larger"
                     | "smaller"
             ) {
-                return Err(Error::UnexpectedData(prev_pos));
+                return Err(Error::UnexpectedData(size_pos));
             }
         }
 
-        let font_size = stream.slice_back(prev_pos);
+        let font_size = stream.slice_back(size_pos);
         stream.skip_spaces();
 
         if stream.eat("/") {
             // We should ignore line height since it has no effect in SVG.
             stream.skip_spaces();
-            let _ = stream.parse_length()?;
+
+            if !stream.eat("normal") {
+                let _ = stream.parse_length()?;
+            }
+
             stream.skip_spaces();
         }
 
@@ -394,6 +412,12 @@ mod tests {
         FontShorthand::new(None, None, None, None, "xx-large", "'Noto Sans'"));
     font_shorthand!(font_shorthand_9, "small-caps normal normal italic xx-small Times",
         FontShorthand::new(Some("italic"), Some("small-caps"), None, None, "xx-small", "Times"));
+    font_shorthand!(font_shorthand_numeric_weight, "350 italic 12px serif",
+        FontShorthand::new(Some("italic"), None, Some("350"), None, "12px", "serif"));
+    font_shorthand!(font_shorthand_size_without_leading_zero, ".5em serif",
+        FontShorthand::new(None, None, None, None, ".5em", "serif"));
+    font_shorthand!(font_shorthand_normal_line_height, "12px/normal serif",
+        FontShorthand::new(None, None, None, None, "12px", "serif"));
 
 
     macro_rules! font_shorthand_err {
@@ -405,7 +429,7 @@ mod tests {
         )
     }
 
-    font_shorthand_err!(font_shorthand_err_1, "", Error::UnexpectedData(0));
+    font_shorthand_err!(font_shorthand_err_1, "", Error::UnexpectedEnd);
     font_shorthand_err!(font_shorthand_err_2, "Noto Sans", Error::UnexpectedData(0));
     font_shorthand_err!(font_shorthand_err_3, "12pt  ", Error::UnexpectedEnd);
     font_shorthand_err!(font_shorthand_err_4, "something 12pt 'Noto Sans'", Error::UnexpectedData(0));
