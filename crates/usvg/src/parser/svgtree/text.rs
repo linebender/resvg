@@ -5,6 +5,7 @@
 
 use roxmltree::Error;
 
+use super::parse::Ancestors;
 use super::{AId, Document, EId, NodeId, NodeKind, SvgNode};
 
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
@@ -13,6 +14,7 @@ pub(crate) fn parse_svg_text_element<'input>(
     parent: roxmltree::Node<'_, 'input>,
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
+    ancestors: &mut Ancestors,
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
     debug_assert_eq!(parent.tag_name().name(), "text");
@@ -31,7 +33,7 @@ pub(crate) fn parse_svg_text_element<'input>(
         }
     };
 
-    parse_svg_text_element_impl(parent, parent_id, style_sheet, space, doc)?;
+    parse_svg_text_element_impl(parent, parent_id, style_sheet, space, ancestors, doc)?;
 
     trim_text_nodes(parent_id, space, doc);
     Ok(())
@@ -42,6 +44,7 @@ fn parse_svg_text_element_impl<'input>(
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
     space: XmlSpace,
+    ancestors: &mut Ancestors,
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
     for node in parent.children() {
@@ -77,6 +80,7 @@ fn parse_svg_text_element_impl<'input>(
             is_tref = true;
         }
 
+        ancestors.push(node)?;
         let node_id =
             super::parse::parse_svg_element(node, parent_id, tag_name, style_sheet, false, doc)?;
         let space = get_xmlspace(doc, node_id, space);
@@ -93,8 +97,10 @@ fn parse_svg_text_element_impl<'input>(
                 }
             }
         } else {
-            parse_svg_text_element_impl(node, node_id, style_sheet, space, doc)?;
+            parse_svg_text_element_impl(node, node_id, style_sheet, space, ancestors, doc)?;
         }
+
+        ancestors.pop();
     }
 
     Ok(())

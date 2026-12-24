@@ -779,6 +779,16 @@ fn max_depth_counts_use_instances() {
 }
 
 #[test]
+fn max_depth_applies_to_text() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <text><tspan><tspan>Text</tspan></tspan></text>\
+    </svg>";
+
+    assert!(parse_with_max_depth(svg, 3).is_ok());
+    assert!(parse_with_max_depth(svg, 2).is_err());
+}
+
+#[test]
 fn max_depth_applies_to_nested_svg_images() {
     let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
         <image width='1' height='1' href=\"data:image/svg+xml,\
