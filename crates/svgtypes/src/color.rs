@@ -144,7 +144,6 @@ impl Stream<'_> {
                 }
             }
         } else {
-            // TODO: remove allocation
             let name = self.consume_ascii_ident().to_ascii_lowercase();
             if name == "rgb" || name == "rgba" {
                 self.expect("(")?;
@@ -211,15 +210,10 @@ impl Stream<'_> {
 
                 self.skip_spaces();
                 self.expect(")")?;
+            } else if name == "transparent" {
+                color = Color::new_rgba(0, 0, 0, 0);
             } else {
-                match colors::from_str(&name) {
-                    Some(c) => {
-                        color = c;
-                    }
-                    None => {
-                        return Err(Error::InvalidValue);
-                    }
-                }
+                color = colors::from_name(&name).ok_or(Error::InvalidValue)?;
             }
         }
 

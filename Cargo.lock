@@ -936,7 +936,6 @@ name = "svgtypes"
 version = "0.16.2"
 dependencies = [
  "kurbo",
- "siphasher 1.0.3",
 ]
 
 [[package]]
