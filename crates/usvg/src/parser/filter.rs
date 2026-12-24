@@ -104,14 +104,6 @@ pub(crate) fn convert(
             }
         };
 
-        let Some(object_bbox) = object_bbox else {
-            log::warn!(
-                "Filter '{}' has an invalid region. Skipped.",
-                node.element_id()
-            );
-            continue;
-        };
-
         // Filter functions, unlike `filter` elements, do not have a filter region.
         // Instead of the one `from_functions` derives from the content, we currently use a fairly
         // large one. This is far from ideal, but good for now.
@@ -122,7 +114,16 @@ pub(crate) fn convert(
             }
             _ => NonZeroRect::from_xywh(-0.1, -0.1, 1.2, 1.2).unwrap(),
         };
-        let region = convert_rect(region.bbox_transform(object_bbox));
+        let Some(region) =
+            object_bbox.and_then(|bbox| region.transform(Transform::from_bbox(bbox)))
+        else {
+            log::warn!(
+                "Filter '{}' has an invalid region. Skipped.",
+                node.element_id()
+            );
+            continue;
+        };
+        let region = convert_rect(region);
 
         let mut filter = filtra_types::Filter::from_functions(&[function], region);
         filter.region = region;
@@ -203,7 +204,9 @@ fn convert_url(
 
     if units == Units::ObjectBoundingBox {
         if let Some(object_bbox) = object_bbox {
-            rect = rect.bbox_transform(object_bbox);
+            rect = rect
+                .transform(Transform::from_bbox(object_bbox))
+                .ok_or(())?;
         } else {
             log::warn!("Filters on zero-sized shapes are not allowed.");
             return Err(());
