@@ -898,3 +898,15 @@ fn markers_do_not_extend_bounding_boxes() {
         path.abs_stroke_bounding_box()
     );
 }
+
+#[test]
+fn huge_circle_has_few_curves() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'><circle r='1e30'/></svg>";
+    let opt = usvg::Options::default();
+    let tree = usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default()).unwrap();
+
+    let usvg::Node::Path(path) = &tree.root().children()[0] else {
+        unreachable!()
+    };
+    assert!(path.data().len() < 200);
+}
