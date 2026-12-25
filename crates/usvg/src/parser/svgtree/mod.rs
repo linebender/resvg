@@ -341,18 +341,6 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
         self.doc.circular_references.contains(&(self.id, aid))
     }
 
-    #[inline]
-    fn node_attribute(&self, aid: AId) -> Option<SvgNode<'a, 'input>> {
-        let value = self.attribute(aid)?;
-        let id = if aid == AId::Href {
-            svgtypes::IRI::from_str(value).ok().map(|v| v.0)
-        } else {
-            svgtypes::FuncIRI::from_str(value).ok().map(|v| v.0)
-        }?;
-
-        self.document().element_by_id(id)
-    }
-
     /// Checks if an attribute is present.
     #[inline]
     pub fn has_attribute(&self, aid: AId) -> bool {
@@ -687,7 +675,7 @@ impl<'a, 'input: 'a> Iterator for HrefIter<'a, 'input> {
             return Some(self.doc.get(self.curr));
         }
 
-        if let Some(link) = self.doc.get(self.curr).node_attribute(AId::Href) {
+        if let Some(link) = self.doc.get(self.curr).try_attribute::<SvgNode>(AId::Href) {
             if !self.visited.insert(link.id()) {
                 log::warn!(
                     "Element '#{}' has a circular 'xlink:href' reference.",
@@ -1023,12 +1011,6 @@ impl<'a, 'input: 'a> FromValue<'a, 'input> for svgtypes::Color {
 
 impl<'a, 'input: 'a> FromValue<'a, 'input> for svgtypes::Angle {
     fn parse(_: SvgNode, _: AId, value: &str) -> Option<Self> {
-        Self::from_str(value).ok()
-    }
-}
-
-impl<'a, 'input: 'a> FromValue<'a, 'input> for svgtypes::Paint<'a> {
-    fn parse(_: SvgNode, _: AId, value: &'a str) -> Option<Self> {
         Self::from_str(value).ok()
     }
 }
