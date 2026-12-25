@@ -81,14 +81,7 @@ impl core::str::FromStr for Length {
 
     #[inline]
     fn from_str(text: &str) -> Result<Self, Error> {
-        let mut s = Stream::from(text);
-        let l = s.parse_length()?;
-
-        if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
-        }
-
-        Ok(Self::new(l.number, l.unit))
+        Stream::parse_all(text, Stream::parse_length)
     }
 }
 
@@ -189,6 +182,7 @@ mod tests {
     test_p!(parse_11, "1e0", Length::new(1.0, LengthUnit::None));
     test_p!(parse_12, "1.0e0", Length::new(1.0, LengthUnit::None));
     test_p!(parse_13, "1.0e0em", Length::new(1.0, LengthUnit::Em));
+    test_p!(trailing_space, "50px ", Length::new(50.0, LengthUnit::Px));
 
     #[test]
     fn parse_14() {

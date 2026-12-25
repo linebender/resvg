@@ -115,15 +115,17 @@ impl core::str::FromStr for TransformOrigin {
         let mut second_arg = None;
         let mut third_arg = None;
 
+        stream.skip_spaces();
+
         if !stream.at_end() {
-            stream.skip_spaces();
             stream.eat(",");
             second_arg =
                 Some(parse_part(&mut stream).ok_or(TransformOriginError::InvalidParameters)?);
         }
 
+        stream.skip_spaces();
+
         if !stream.at_end() {
-            stream.skip_spaces();
             stream.eat(",");
             third_arg = Some(
                 stream
@@ -214,6 +216,9 @@ mod tests {
     test!(parse_11, "30%, center", TransformOrigin::new(Length::new(30.0, LengthUnit::Percent), Length::new(50.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Px)));
     test!(parse_12, " center, 30%", TransformOrigin::new(Length::new(50.0, LengthUnit::Percent), Length::new(30.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Px)));
     test!(parse_13, "left top", TransformOrigin::new(Length::new(0.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Px)));
+
+    test!(trailing_space_1, "center ", TransformOrigin::from_str("center").unwrap());
+    test!(trailing_space_2, "left top ", TransformOrigin::from_str("left top").unwrap());
 
     test!(parse_14, "center right 3px", TransformOrigin::new(Length::new(100.0, LengthUnit::Percent), Length::new(50.0, LengthUnit::Percent), Length::new(3.0, LengthUnit::Px)));
 

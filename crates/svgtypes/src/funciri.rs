@@ -21,14 +21,7 @@ impl<'a> IRI<'a> {
     /// [Name]: https://www.w3.org/TR/xml/#NT-Name
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(text: &'a str) -> Result<Self, Error> {
-        let mut s = Stream::from(text);
-        let link = s.parse_iri()?;
-        s.skip_spaces();
-        if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
-        }
-
-        Ok(Self(link))
+        Stream::parse_all(text, Stream::parse_iri).map(Self)
     }
 }
 
@@ -50,20 +43,12 @@ impl<'a> FuncIRI<'a> {
     /// [Name]: https://www.w3.org/TR/xml/#NT-Name
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(text: &'a str) -> Result<Self, Error> {
-        let mut s = Stream::from(text);
-        let link = s.parse_func_iri()?;
-        s.skip_spaces();
-        if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
-        }
-
-        Ok(Self(link))
+        Stream::parse_all(text, Stream::parse_func_iri).map(Self)
     }
 }
 
 impl<'a> Stream<'a> {
     pub fn parse_iri(&mut self) -> Result<&'a str, Error> {
-        self.skip_spaces();
         self.expect("#")?;
         let link = self.take_while(|c| !c.is_ascii_whitespace());
 
@@ -75,7 +60,6 @@ impl<'a> Stream<'a> {
     }
 
     pub fn parse_func_iri(&mut self) -> Result<&'a str, Error> {
-        self.skip_spaces();
         self.expect("url(")?;
         self.skip_spaces();
 
@@ -115,7 +99,7 @@ mod tests {
     #[test]
     fn parse_iri_3() {
         // Trailing data is ok for the Stream, by not for IRI.
-        assert_eq!(Stream::from("   #id   text").parse_iri().unwrap(), "id");
+        assert_eq!(Stream::from("#id   text").parse_iri().unwrap(), "id");
         assert_eq!(IRI::from_str("   #id   text").unwrap_err().to_string(),
                    "unexpected data at position 10");
     }
