@@ -751,15 +751,19 @@ impl Iterator for SimplifyingPathParser<'_> {
     type Item = Result<SimplePathSegment, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if !self.buffer.is_empty() {
-            return Some(Ok(self.buffer.remove(0)));
+        while self.buffer.is_empty() {
+            match self.parser.next()? {
+                Ok(segment) => self.push_segment(segment),
+                Err(e) => return Some(Err(e)),
+            }
         }
 
-        let segment = match self.parser.next()? {
-            Ok(v) => v,
-            Err(e) => return Some(Err(e)),
-        };
+        Some(Ok(self.buffer.remove(0)))
+    }
+}
 
+impl SimplifyingPathParser<'_> {
+    fn push_segment(&mut self, segment: PathSegment) {
         // If a ClosePath segment is followed by any command other than MoveTo or ClosePath
         // then MoveTo is implicit.
         if let Some(SimplePathSegment::ClosePath) = self.prev_simple_seg {
@@ -1043,12 +1047,6 @@ impl Iterator for SimplifyingPathParser<'_> {
                 }
             }
         }
-
-        if self.buffer.is_empty() {
-            return self.next();
-        }
-
-        Some(Ok(self.buffer.remove(0)))
     }
 }
 
@@ -1078,6 +1076,12 @@ mod simple_tests {
         SimplePathSegment::LineTo { x: 30.0, y: 40.0 },
         SimplePathSegment::ClosePath
     );
+
+    #[test]
+    fn long_run_of_close_paths() {
+        let text = alloc::format!("M 10 20 L 30 40 {}", "Z".repeat(100_000));
+        assert_eq!(SimplifyingPathParser::from(text.as_str()).count(), 3);
+    }
 
     test!(relative_move_to, "m 30 40 110 120 -20 -130",
         SimplePathSegment::MoveTo { x: 30.0, y: 40.0 },
