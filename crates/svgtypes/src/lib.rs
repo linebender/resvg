@@ -64,7 +64,7 @@ extern crate alloc;
 mod angle;
 mod aspect_ratio;
 mod color;
-#[rustfmt::skip] mod colors;
+mod colors;
 mod directional_position;
 mod error;
 mod filter_functions;
