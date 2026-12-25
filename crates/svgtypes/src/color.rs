@@ -63,30 +63,6 @@ impl Color {
     pub fn white() -> Self {
         Self::new_rgb(255, 255, 255)
     }
-
-    /// Constructs a new `Color` set to gray.
-    #[inline]
-    pub fn gray() -> Self {
-        Self::new_rgb(128, 128, 128)
-    }
-
-    /// Constructs a new `Color` set to red.
-    #[inline]
-    pub fn red() -> Self {
-        Self::new_rgb(255, 0, 0)
-    }
-
-    /// Constructs a new `Color` set to green.
-    #[inline]
-    pub fn green() -> Self {
-        Self::new_rgb(0, 128, 0)
-    }
-
-    /// Constructs a new `Color` set to blue.
-    #[inline]
-    pub fn blue() -> Self {
-        Self::new_rgb(0, 0, 255)
-    }
 }
 
 impl core::str::FromStr for Color {
