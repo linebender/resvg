@@ -827,7 +827,7 @@ fn collect_normals(
             // we have to increase out accuracy accordingly.
             let (sx, sy) = text.abs_transform.get_scale();
             // 1.0 acts as a threshold to prevent division by 0 and/or low accuracy.
-            base_arclen_accuracy / (sx * sy).sqrt().max(1.0)
+            base_arclen_accuracy / (sx * sy).sqrt().clamp(1.0, 1e6)
         };
 
         let curve_len = curve.arclen(arclen_accuracy as f64);

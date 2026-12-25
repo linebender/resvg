@@ -927,3 +927,25 @@ fn huge_circle_has_few_curves() {
     };
     assert!(path.data().len() < 200);
 }
+
+#[cfg(feature = "fontdb")]
+#[test]
+fn text_on_path_with_huge_scale() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>
+        <path id='path1' d='M 20 100 C 60 40 140 160 180 100'/>
+        <text id='text1' transform='scale(1e20)' font-family='Noto Sans'>
+            <textPath href='#path1'>Some text</textPath>
+        </text>
+    </svg>";
+
+    let mut fontdb = usvg::fontdb::Database::new();
+    fontdb.load_font_data(std::fs::read("../resvg/tests/fonts/NotoSans-Regular.ttf").unwrap());
+    let font_resolver = usvg::FontdbResolver::new(move || fontdb);
+    let resolvers = usvg::Resolvers {
+        font: &font_resolver,
+        ..usvg::Resolvers::default()
+    };
+
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).unwrap();
+    assert!(tree.node_by_id("text1").is_some());
+}
