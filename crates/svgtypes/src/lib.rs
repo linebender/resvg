@@ -19,7 +19,6 @@
 - [`<filter-value-list>`](https://www.w3.org/TR/filter-effects-1/#typedef-filter-value-list)
 - [`<paint>`](https://www.w3.org/TR/SVG2/painting.html#SpecifyingPaint)
 - [`<preserveAspectRatio>`](https://www.w3.org/TR/SVG11/coords.html#PreserveAspectRatioAttribute)
-- [`<enable-background>`](https://www.w3.org/TR/SVG11/filters.html#EnableBackgroundProperty)
 - [`<IRI>`](https://www.w3.org/TR/SVG11/types.html#DataTypeIRI)
 - [`<FuncIRI>`](https://www.w3.org/TR/SVG11/types.html#DataTypeFuncIRI)
 - [`paint-order`](https://www.w3.org/TR/SVG2/painting.html#PaintOrder)
@@ -75,7 +74,6 @@ mod aspect_ratio;
 mod color;
 #[rustfmt::skip] mod colors;
 mod directional_position;
-mod enable_background;
 mod error;
 mod filter_functions;
 mod font;
@@ -98,7 +96,6 @@ pub use crate::angle::*;
 pub use crate::aspect_ratio::*;
 pub use crate::color::*;
 pub use crate::directional_position::*;
-pub use crate::enable_background::*;
 pub use crate::error::*;
 pub use crate::filter_functions::*;
 pub use crate::font::*;
