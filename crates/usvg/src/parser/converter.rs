@@ -38,6 +38,8 @@ pub struct State<'a> {
 pub struct Cache<'a> {
     #[cfg(feature = "text")]
     pub(crate) fonts: crate::text::cache::FontCache,
+    #[cfg(feature = "text")]
+    pub(crate) shaping: crate::text::layout::ShapingContext,
 
     pub clip_paths: HashMap<String, Arc<ClipPath>>,
     pub masks: HashMap<String, Arc<Mask>>,
@@ -63,6 +65,8 @@ impl<'a> Cache<'a> {
         Self {
             #[cfg(feature = "text")]
             fonts: crate::text::cache::FontCache::default(),
+            #[cfg(feature = "text")]
+            shaping: crate::text::layout::ShapingContext::default(),
 
             clip_paths: HashMap::new(),
             masks: HashMap::new(),
@@ -480,8 +484,8 @@ fn resolve_svg_size(
         }
     } else {
         Size::from_wh(
-            svg.convert_user_length(AId::Width, &state, def),
-            svg.convert_user_length(AId::Height, &state, def),
+            units::convert_user_length(width, *svg, AId::Width, &state),
+            units::convert_user_length(height, *svg, AId::Height, &state),
         )
     };
 
@@ -581,10 +585,7 @@ fn convert_element_impl(
             super::image::convert(node, state, cache, parent);
         }
         EId::Text => {
-            #[cfg(feature = "text")]
-            {
-                super::text::convert(node, state, cache, parent);
-            }
+            super::text::convert(node, state, cache, parent);
         }
         EId::Svg => {
             // Only the outermost `svg` reaches this point; nested `svg` elements are
@@ -652,10 +653,7 @@ fn convert_clip_path_elements_impl(
             }
         }
         EId::Text => {
-            #[cfg(feature = "text")]
-            {
-                super::text::convert(node, state, cache, parent);
-            }
+            super::text::convert(node, state, cache, parent);
         }
         _ => {
             log::warn!("'{}' is no a valid 'clip-path' child.", tag_name);
@@ -756,7 +754,8 @@ pub(crate) fn convert_group(
     let mut mask = None;
     if state.parent_clip_path.is_none() {
         if let Some(link) = node.attribute::<SvgNode>(AId::Mask) {
-            mask = super::mask::convert(link, state, &object_bbox, cache);
+            let mode = super::mask::mask_mode(node);
+            mask = super::mask::convert(link, state, &object_bbox, mode, cache);
             if mask.is_none() {
                 return None;
             }
@@ -772,18 +771,6 @@ pub(crate) fn convert_group(
                 if let Ok(f) = super::filter::convert(node, state, object_bbox(), cache) {
                     filters = f;
                 } else {
-                    // A filter that not a link or a filter with a link to a non existing element.
-                    //
-                    // Unlike `clip-path` and `mask`, when a `filter` link is invalid
-                    // then the whole element should be ignored.
-                    //
-                    // This is kinda an undefined behaviour.
-                    // In most cases, Chrome, Firefox and rsvg will ignore such elements,
-                    // but in some cases Chrome allows it. Not sure why.
-                    // Inkscape (0.92) simply ignores such attributes, rendering element as is.
-                    // Batik (1.12) crashes.
-                    //
-                    // Test file: e-filter-051.svg
                     return None;
                 }
             }
@@ -889,6 +876,7 @@ fn convert_path(
     let mut marker = None;
     if marker::is_valid(node) && visibility == Visibility::Visible {
         let mut marker_group = Group {
+            is_marker_group: true,
             abs_transform: parent.abs_transform,
             ..Group::empty()
         };

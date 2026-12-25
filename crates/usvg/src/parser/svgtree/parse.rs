@@ -260,7 +260,15 @@ pub(crate) fn parse_svg_element<'input>(
         }
 
         // For some reason those properties are allowed only inside a `style` attribute and CSS.
-        if matches!(aid, AId::MixBlendMode | AId::Isolation | AId::FontKerning) {
+        if matches!(
+            aid,
+            AId::MixBlendMode
+                | AId::Isolation
+                | AId::FontKerning
+                | AId::FontFeatureSettings
+                | AId::FontVariantNumeric
+                | AId::MaskMode
+        ) {
             continue;
         } else if aid == AId::ImageRendering
             && matches!(
@@ -425,6 +433,7 @@ fn write_declaration<'a, 'input>(
                 (AId::LineHeight, "normal"),
                 (AId::FontSizeAdjust, "none"),
                 (AId::FontKerning, "auto"),
+                (AId::FontFeatureSettings, "normal"),
                 (AId::FontVariantCaps, "normal"),
                 (AId::FontVariantLigatures, "normal"),
                 (AId::FontVariantNumeric, "normal"),
@@ -903,8 +912,9 @@ fn references<'a, 'input: 'a>(node: SvgNode<'a, 'input>) -> Vec<Reference<'a, 'i
     references
 }
 
-/// Calls `f` for each descendant of `node`, skipping nested resources and other definitions.
-/// Those are only rendered where they are referenced, and resources are visited on their own.
+/// Calls `f` for each displayed descendant of `node`, skipping nested resources and other
+/// definitions. Those are only rendered where they are referenced, and resources are visited on
+/// their own.
 fn for_each_content_descendant<'a, 'input: 'a>(
     node: SvgNode<'a, 'input>,
     f: &mut impl FnMut(SvgNode<'a, 'input>),
@@ -914,7 +924,8 @@ fn for_each_content_descendant<'a, 'input: 'a>(
         let is_definition = is_resource(child)
             || child.tag_name() == Some(EId::Defs)
             || (child.tag_name() == Some(EId::Symbol) && node.tag_name() != Some(EId::Use));
-        if !is_definition {
+        let is_hidden = child.attribute(AId::Display) == Some("none");
+        if !is_definition && !is_hidden {
             f(child);
             for_each_content_descendant(child, f);
         }

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use strict_num::NonZeroPositiveF32;
-pub use svgtypes::FontFamily;
+pub use svgtypes::{FontFamily, FontFeature};
 
 #[cfg(feature = "text")]
 use crate::layout::Span;
@@ -344,6 +344,7 @@ pub struct TextSpan {
     pub(crate) font_size: NonZeroPositiveF32,
     pub(crate) small_caps: bool,
     pub(crate) apply_kerning: bool,
+    pub(crate) font_features: Vec<FontFeature>,
     pub(crate) font_optical_sizing: FontOpticalSizing,
     pub(crate) decoration: TextDecoration,
     pub(crate) dominant_baseline: DominantBaseline,
@@ -408,6 +409,11 @@ impl TextSpan {
     /// Supports both `kerning` and `font-kerning` properties.
     pub fn apply_kerning(&self) -> bool {
         self.apply_kerning
+    }
+
+    /// OpenType feature settings, one per tag.
+    pub fn font_features(&self) -> &[FontFeature] {
+        &self.font_features
     }
 
     /// Font optical sizing mode.
@@ -642,6 +648,8 @@ pub enum WritingMode {
 /// A text element.
 ///
 /// `text` element in SVG.
+///
+/// Without the `text` build feature, text is parsed but not laid out.
 #[derive(Clone, Debug)]
 pub struct Text {
     pub(crate) id: String,
@@ -736,9 +744,7 @@ impl Text {
     /// [here](https://razrfalcon.github.io/notes-on-svg-parsing/text/bbox.html).
     ///
     /// `objectBoundingBox` in SVG terms. Meaning it isn't affected by parent transforms.
-    ///
-    /// Returns `None` when the `text` build feature was disabled.
-    /// This is because we have to perform a text layout before calculating a bounding box.
+    #[cfg(feature = "text")]
     pub fn bounding_box(&self) -> Rect {
         self.bounding_box
     }
@@ -746,6 +752,7 @@ impl Text {
     /// Element's text bounding box in canvas coordinates.
     ///
     /// `userSpaceOnUse` in SVG terms.
+    #[cfg(feature = "text")]
     pub fn abs_bounding_box(&self) -> Rect {
         self.abs_bounding_box
     }
@@ -755,11 +762,13 @@ impl Text {
     /// Similar to `bounding_box`, but includes stroke.
     ///
     /// Will have the same value as `bounding_box` when path has no stroke.
+    #[cfg(feature = "text")]
     pub fn stroke_bounding_box(&self) -> Rect {
         self.stroke_bounding_box
     }
 
     /// Element's bounding box including stroke in canvas coordinates.
+    #[cfg(feature = "text")]
     pub fn abs_stroke_bounding_box(&self) -> Rect {
         self.abs_stroke_bounding_box
     }
