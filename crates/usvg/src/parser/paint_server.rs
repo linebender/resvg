@@ -1031,7 +1031,7 @@ impl Paint {
             }
             Paint::Pattern(patt) => {
                 let rect = if patt.units == Units::ObjectBoundingBox {
-                    patt.rect.bbox_transform(bbox)
+                    patt.rect.transform(Transform::from_bbox(bbox))?
                 } else {
                     patt.rect
                 };

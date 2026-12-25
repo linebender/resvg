@@ -900,6 +900,23 @@ fn markers_do_not_extend_bounding_boxes() {
 }
 
 #[test]
+fn effect_regions_out_of_range() {
+    for svg in [
+        "<pattern id='a' width='1e-30' height='1e-30'><path d='M 0 0 h 1 v 1'/></pattern>
+        <rect width='1e-30' height='1e-30' fill='url(#a)'/>",
+        "<mask id='a' width='1e-30' height='1e-30'><path d='M 0 0 h 1 v 1'/></mask>
+        <rect width='1e-30' height='1e-30' mask='url(#a)'/>",
+        "<filter id='a' width='1e30' height='1e30'><feFlood/></filter>
+        <rect width='1e30' height='1e30' filter='url(#a)'/>",
+        "<rect width='2e38' height='2e38' filter='blur(1)'/>",
+    ] {
+        let svg = format!("<svg xmlns='http://www.w3.org/2000/svg'>{svg}</svg>");
+        let opt = usvg::Options::default();
+        usvg::Tree::from_str(&svg, &opt, &usvg::Resolvers::default()).unwrap();
+    }
+}
+
+#[test]
 fn huge_circle_has_few_curves() {
     let svg = "<svg xmlns='http://www.w3.org/2000/svg'><circle r='1e30'/></svg>";
     let opt = usvg::Options::default();
