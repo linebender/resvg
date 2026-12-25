@@ -41,24 +41,14 @@ pub(crate) fn convert(
     object_bbox: Option<NonZeroRect>,
     cache: &mut converter::Cache,
 ) -> Result<Vec<Arc<Filter>>, ()> {
-    let value = match node.attribute::<&str>(AId::Filter) {
-        Some(v) => v,
-        None => return Ok(Vec::new()),
+    let Some(functions) = node.attribute::<Vec<svgtypes::FilterValue>>(AId::Filter) else {
+        return Ok(Vec::new());
     };
 
     let mut has_invalid_filters = false;
     let mut filters = Vec::new();
 
-    for func in svgtypes::FilterValueListParser::from(value) {
-        let func = match func {
-            Ok(v) => v,
-            Err(_) => {
-                // Skip the whole attribute list on error.
-                log::warn!("Failed to parse {} value: '{}'.", AId::Filter, value);
-                return Ok(Vec::new());
-            }
-        };
-
+    for func in functions {
         let function = match func {
             svgtypes::FilterValue::Blur(std_dev) => {
                 FilterFunction::Blur(convert_user_length(std_dev, node, AId::Dx, state))
