@@ -765,10 +765,11 @@ fn max_depth_counts_use_instances() {
     </svg>";
     let with_use = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'>\
         <defs><rect id='r' width='1' height='1'/></defs>\
-        <use xlink:href='#r'/>\
+        <g><use xlink:href='#r'/></g>\
     </svg>";
 
     assert!(parse_with_max_depth(without_use, 2).is_ok());
+    assert!(parse_with_max_depth(with_use, 3).is_ok());
     assert!(matches!(
         parse_with_max_depth(with_use, 2),
         Err(usvg::Error::ParsingFailed(

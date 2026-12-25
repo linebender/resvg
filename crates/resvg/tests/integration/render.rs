@@ -1404,6 +1404,7 @@ use crate::render;
 #[test] fn structure_use_indirect_recursive_1() { assert_eq!(render("tests/structure/use/indirect-recursive-1"), 0); }
 #[test] fn structure_use_indirect_recursive_2() { assert_eq!(render("tests/structure/use/indirect-recursive-2"), 0); }
 #[test] fn structure_use_indirect_recursive_3() { assert_eq!(render("tests/structure/use/indirect-recursive-3"), 0); }
+#[test] fn structure_use_indirect_recursive_4() { assert_eq!(render("tests/structure/use/indirect-recursive-4"), 0); }
 #[test] fn structure_use_indirect() { assert_eq!(render("tests/structure/use/indirect"), 0); }
 #[test] fn structure_use_nested_recursive_1() { assert_eq!(render("tests/structure/use/nested-recursive-1"), 0); }
 #[test] fn structure_use_nested_recursive_2() { assert_eq!(render("tests/structure/use/nested-recursive-2"), 0); }
