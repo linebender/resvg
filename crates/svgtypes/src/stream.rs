@@ -218,15 +218,4 @@ impl<'a> Stream<'a> {
         let n = self.parse_number()?;
         Ok(if self.eat("%") { n / 100.0 } else { n })
     }
-
-    /// Parses number or percent from a list of numbers and/or percents.
-    pub fn parse_list_number_or_percent(&mut self) -> Result<f64, Error> {
-        if self.at_end() {
-            return Err(Error::UnexpectedEnd);
-        }
-
-        let l = self.parse_number_or_percent()?;
-        self.skip_separator();
-        Ok(l)
-    }
 }
