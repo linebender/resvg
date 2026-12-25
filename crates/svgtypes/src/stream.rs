@@ -208,20 +208,6 @@ impl<'a> Stream<'a> {
         }
     }
 
-    /// Returns a next byte from a current stream position.
-    ///
-    /// # Errors
-    ///
-    /// - `UnexpectedEndOfStream`
-    #[inline]
-    pub fn next_byte(&self) -> Result<u8, Error> {
-        if self.pos + 1 >= self.text.len() {
-            return Err(Error::UnexpectedEndOfStream);
-        }
-
-        Ok(self.text.as_bytes()[self.pos + 1])
-    }
-
     /// Advances by `n` bytes.
     #[inline]
     pub fn advance(&mut self, n: usize) {

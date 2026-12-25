@@ -1189,6 +1189,10 @@ mod simple_tests {
         }
     );
 
+    test!(exponent_without_digits, "M 10 20e",
+        SimplePathSegment::MoveTo { x: 10.0, y: 20.0 }
+    );
+
     test!(implicit_move_to_after_close_path, "M 10 20 L 30 40 Z L 50 60",
         SimplePathSegment::MoveTo { x: 10.0, y: 20.0 },
         SimplePathSegment::LineTo { x: 30.0, y: 40.0 },
