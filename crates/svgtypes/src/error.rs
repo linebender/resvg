@@ -97,8 +97,4 @@ impl core::fmt::Display for Error {
     }
 }
 
-impl core::error::Error for Error {
-    fn description(&self) -> &str {
-        "an SVG data parsing error"
-    }
-}
+impl core::error::Error for Error {}

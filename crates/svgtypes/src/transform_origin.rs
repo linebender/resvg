@@ -6,7 +6,6 @@ use crate::stream::Stream;
 use crate::{Length, LengthUnit};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-#[allow(missing_docs)]
 enum Position {
     Length(Length),
     DirectionalPosition(DirectionalPosition),
@@ -89,11 +88,7 @@ impl core::fmt::Display for TransformOriginError {
     }
 }
 
-impl core::error::Error for TransformOriginError {
-    fn description(&self) -> &str {
-        "a transform origin parsing error"
-    }
-}
+impl core::error::Error for TransformOriginError {}
 
 impl core::str::FromStr for TransformOrigin {
     type Err = TransformOriginError;

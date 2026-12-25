@@ -37,12 +37,12 @@ impl ByteExt for u8 {
 
     #[inline]
     fn is_digit(&self) -> bool {
-        matches!(*self, b'0'..=b'9')
+        self.is_ascii_digit()
     }
 
     #[inline]
     fn is_hex_digit(&self) -> bool {
-        matches!(*self, b'0'..=b'9' | b'A'..=b'F' | b'a'..=b'f')
+        self.is_ascii_hexdigit()
     }
 
     #[inline]
@@ -60,7 +60,6 @@ trait CharExt {
     fn is_name_start(&self) -> bool;
     fn is_name_char(&self) -> bool;
     fn is_non_ascii_ident(&self) -> bool;
-    fn is_escape(&self) -> bool;
 }
 
 impl CharExt for char {
@@ -68,7 +67,7 @@ impl CharExt for char {
     fn is_name_start(&self) -> bool {
         match *self {
             '_' | 'a'..='z' | 'A'..='Z' => true,
-            _ => self.is_non_ascii_ident() || self.is_escape(),
+            _ => self.is_non_ascii_ident(),
         }
     }
 
@@ -76,7 +75,7 @@ impl CharExt for char {
     fn is_name_char(&self) -> bool {
         match *self {
             '_' | 'a'..='z' | 'A'..='Z' | '0'..='9' | '-' => true,
-            _ => self.is_non_ascii_ident() || self.is_escape(),
+            _ => self.is_non_ascii_ident(),
         }
     }
 
@@ -101,12 +100,6 @@ impl CharExt for char {
                 | '\u{FDF0}'..='\u{FFFD}'
                 | '\u{10000}'..
         )
-    }
-
-    #[inline]
-    fn is_escape(&self) -> bool {
-        // TODO: this
-        false
     }
 }
 

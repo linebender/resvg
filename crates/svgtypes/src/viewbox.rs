@@ -26,11 +26,7 @@ impl core::fmt::Display for ViewBoxError {
     }
 }
 
-impl core::error::Error for ViewBoxError {
-    fn description(&self) -> &str {
-        "a viewBox parsing error"
-    }
-}
+impl core::error::Error for ViewBoxError {}
 
 /// Representation of the [`<viewBox>`] type.
 ///

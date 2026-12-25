@@ -101,11 +101,7 @@ impl core::fmt::Display for FilterValueListParserError {
     }
 }
 
-impl core::error::Error for FilterValueListParserError {
-    fn description(&self) -> &str {
-        "filter-value-list parsing error"
-    }
-}
+impl core::error::Error for FilterValueListParserError {}
 
 /// A pull-based [`<filter-value-list>`] parser.
 ///

@@ -77,7 +77,6 @@ impl core::str::FromStr for Color {
     ///
     /// # Notes
     ///
-    ///  - Any non-`hexdigit` bytes will be treated as `0`.
     ///  - The [SVG 1.1 spec] has an error.
     ///    There should be a `number`, not an `integer` for percent values ([details]).
     ///  - It also supports 4 digits and 8 digits hex notation from the
@@ -263,8 +262,7 @@ fn from_hex(c: u8) -> u8 {
     match c {
         b'0'..=b'9' => c - b'0',
         b'a'..=b'f' => c - b'a' + 10,
-        b'A'..=b'F' => c - b'A' + 10,
-        _ => b'0',
+        _ => c - b'A' + 10,
     }
 }
 
