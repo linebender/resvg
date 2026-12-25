@@ -143,13 +143,13 @@ pub(crate) fn parse_tag_name(node: roxmltree::Node) -> Option<EId> {
 }
 
 /// The XML ancestors of the current element, where the parent of a referenced element is the `use`.
-struct Ancestors {
+pub(super) struct Ancestors {
     ids: Vec<roxmltree::NodeId>,
     max_depth: u32,
 }
 
 impl Ancestors {
-    fn push(&mut self, node: roxmltree::Node) -> Result<(), Error> {
+    pub(super) fn push(&mut self, node: roxmltree::Node) -> Result<(), Error> {
         if self.ids.len() > self.max_depth as usize {
             return Err(Error::NodesLimitReached);
         }
@@ -158,7 +158,7 @@ impl Ancestors {
         Ok(())
     }
 
-    fn pop(&mut self) {
+    pub(super) fn pop(&mut self) {
         self.ids.pop();
     }
 }
@@ -215,7 +215,7 @@ fn parse_xml_node<'input>(
     let node_id = parse_svg_element(node, parent_id, tag_name, style_sheet, ignore_ids, doc)?;
 
     if tag_name == EId::Text {
-        super::text::parse_svg_text_element(node, node_id, style_sheet, doc)?;
+        super::text::parse_svg_text_element(node, node_id, style_sheet, ancestors, doc)?;
     } else if tag_name == EId::Use {
         parse_svg_use_element(node, node_id, style_sheet, ancestors, doc, id_map)?;
     } else {
