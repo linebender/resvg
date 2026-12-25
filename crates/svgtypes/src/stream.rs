@@ -103,6 +103,12 @@ impl<'a> Stream<'a> {
         self.text.as_bytes().get(self.pos).copied()
     }
 
+    /// Checks that the next token is a number.
+    #[inline]
+    pub fn is_number_start(&self) -> bool {
+        matches!(self.peek(), Some(b'+' | b'-' | b'.' | b'0'..=b'9'))
+    }
+
     /// Advances by `n` bytes.
     #[inline]
     pub fn advance(&mut self, n: usize) {
