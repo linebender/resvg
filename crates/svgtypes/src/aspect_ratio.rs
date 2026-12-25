@@ -52,7 +52,7 @@ impl core::str::FromStr for AspectRatio {
                 "xMinYMax" => Align::XMinYMax,
                 "xMidYMax" => Align::XMidYMax,
                 "xMaxYMax" => Align::XMaxYMax,
-                _ => return Err(Error::UnexpectedData(s.calc_char_pos_at(start))),
+                _ => return Err(Error::UnexpectedData(start)),
             };
 
             s.skip_spaces();
@@ -60,7 +60,7 @@ impl core::str::FromStr for AspectRatio {
             let slice = match s.consume_ascii_ident() {
                 "" | "meet" => false,
                 "slice" => true,
-                _ => return Err(Error::UnexpectedData(s.calc_char_pos_at(start))),
+                _ => return Err(Error::UnexpectedData(start)),
             };
 
             Ok(Self { align, slice })
@@ -116,7 +116,7 @@ mod tests {
 
     #[test]
     fn trailing_data() {
-        assert_eq!(AspectRatio::from_str("xMinYMid slice foo"), Err(Error::UnexpectedData(16)));
-        assert_eq!(AspectRatio::from_str("xMinYMid , slice"), Err(Error::UnexpectedData(10)));
+        assert_eq!(AspectRatio::from_str("xMinYMid slice foo"), Err(Error::UnexpectedData(15)));
+        assert_eq!(AspectRatio::from_str("xMinYMid , slice"), Err(Error::UnexpectedData(9)));
     }
 }

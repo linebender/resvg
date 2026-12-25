@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use crate::{Error, Length, LengthUnit, Stream};
-use alloc::string::ToString;
-use alloc::vec;
 
 /// List of all SVG directional positions.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -70,21 +68,11 @@ impl Stream<'_> {
             ("center", DirectionalPosition::Center),
         ];
 
-        if let Some((_, position)) = POSITIONS.iter().find(|(name, _)| self.eat(name)) {
-            Ok(*position)
-        } else {
-            Err(Error::InvalidString(
-                vec![
-                    self.rest().to_string(),
-                    "left".to_string(),
-                    "right".to_string(),
-                    "top".to_string(),
-                    "bottom".to_string(),
-                    "center".to_string(),
-                ],
-                self.calc_char_pos(),
-            ))
-        }
+        POSITIONS
+            .iter()
+            .find(|(name, _)| self.eat(name))
+            .map(|(_, position)| *position)
+            .ok_or(Error::InvalidValue)
     }
 }
 
@@ -131,7 +119,6 @@ mod tests {
     #[test]
     fn err_1() {
         let mut s = Stream::from("something");
-        assert_eq!(s.parse_directional_position().unwrap_err().to_string(),
-                   "expected 'left', 'right', 'top', 'bottom', 'center' not 'something' at position 1");
+        assert_eq!(s.parse_directional_position().unwrap_err(), Error::InvalidValue);
     }
 }

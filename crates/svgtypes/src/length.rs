@@ -102,7 +102,7 @@ impl Stream<'_> {
     /// Parses length from a list of lengths.
     pub fn parse_list_length(&mut self) -> Result<Length, Error> {
         if self.at_end() {
-            return Err(Error::UnexpectedEndOfStream);
+            return Err(Error::UnexpectedEnd);
         }
 
         let l = self.parse_length()?;
@@ -157,7 +157,6 @@ impl Iterator for LengthListParser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::ToString;
     use core::str::FromStr;
 
     macro_rules! test_p {
@@ -206,13 +205,11 @@ mod tests {
     fn err_1() {
         let mut s = Stream::from("1q");
         assert_eq!(s.parse_length().unwrap(), Length::new(1.0, LengthUnit::None));
-        assert_eq!(s.parse_length().unwrap_err().to_string(),
-                   "invalid number at position 2");
+        assert_eq!(s.parse_length().unwrap_err(), Error::InvalidNumber(1));
     }
 
     #[test]
     fn err_2() {
-        assert_eq!(Length::from_str("1mmx").unwrap_err().to_string(),
-                   "unexpected data at position 4");
+        assert_eq!(Length::from_str("1mmx").unwrap_err(), Error::UnexpectedData(3));
     }
 }

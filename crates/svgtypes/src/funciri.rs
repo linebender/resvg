@@ -84,7 +84,6 @@ impl<'a> Stream<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::ToString;
 
     #[test]
     fn parse_iri_1() {
@@ -100,8 +99,7 @@ mod tests {
     fn parse_iri_3() {
         // Trailing data is ok for the Stream, by not for IRI.
         assert_eq!(Stream::from("#id   text").parse_iri().unwrap(), "id");
-        assert_eq!(IRI::from_str("   #id   text").unwrap_err().to_string(),
-                   "unexpected data at position 10");
+        assert_eq!(IRI::from_str("   #id   text").unwrap_err(), Error::UnexpectedData(9));
     }
 
     #[test]
@@ -111,7 +109,7 @@ mod tests {
 
     #[test]
     fn parse_err_iri_1() {
-        assert_eq!(IRI::from_str("# id").unwrap_err().to_string(), "invalid value");
+        assert_eq!(IRI::from_str("# id").unwrap_err(), Error::InvalidValue);
     }
 
     #[test]
@@ -133,8 +131,7 @@ mod tests {
     fn parse_func_iri_4() {
         // Trailing data is ok for the Stream, by not for FuncIRI.
         assert_eq!(Stream::from("url(#id) qwe").parse_func_iri().unwrap(), "id");
-        assert_eq!(FuncIRI::from_str("url(#id) qwe").unwrap_err().to_string(),
-                   "unexpected data at position 10");
+        assert_eq!(FuncIRI::from_str("url(#id) qwe").unwrap_err(), Error::UnexpectedData(9));
     }
 
     #[test]
@@ -151,27 +148,23 @@ mod tests {
 
     #[test]
     fn parse_err_func_iri_1() {
-        assert_eq!(FuncIRI::from_str("url ( #1 )").unwrap_err().to_string(),
-                   "expected 'url(' not 'url ' at position 1");
+        assert_eq!(FuncIRI::from_str("url ( #1 )").unwrap_err(), Error::UnexpectedData(0));
     }
 
     #[test]
     fn parse_err_func_iri_2() {
-        assert_eq!(FuncIRI::from_str("url(#)").unwrap_err().to_string(), "invalid value");
+        assert_eq!(FuncIRI::from_str("url(#)").unwrap_err(), Error::InvalidValue);
     }
 
     #[test]
     fn parse_err_func_iri_3() {
-        assert_eq!(FuncIRI::from_str("url(# id)").unwrap_err().to_string(),
-                   "invalid value");
+        assert_eq!(FuncIRI::from_str("url(# id)").unwrap_err(), Error::InvalidValue);
     }
 
     #[test]
     fn parse_err_func_iri_4() {
         // If single quotes are present around the ID, they should be on both sides
-        assert_eq!(FuncIRI::from_str("url('#id)").unwrap_err().to_string(),
-                   "unexpected end of stream");
-        assert_eq!(FuncIRI::from_str("url(#id')").unwrap_err().to_string(),
-                   "invalid value");
+        assert_eq!(FuncIRI::from_str("url('#id)").unwrap_err(), Error::UnexpectedEnd);
+        assert_eq!(FuncIRI::from_str("url(#id')").unwrap_err(), Error::InvalidValue);
     }
 }

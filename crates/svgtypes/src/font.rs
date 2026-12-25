@@ -197,7 +197,7 @@ impl<'a> FontShorthand<'a> {
         }
 
         if stream.at_end() {
-            return Err(Error::UnexpectedEndOfStream);
+            return Err(Error::UnexpectedEnd);
         }
 
         let font_family = stream.rest();
@@ -250,7 +250,7 @@ pub fn parse_font_feature_settings(text: &str) -> Result<Vec<FontFeature>, Error
             Some(b'+' | b'0'..=b'9') => s
                 .take_while(|c| c == b'+' || c.is_ascii_digit())
                 .parse()
-                .map_err(|_| Error::InvalidNumber(s.calc_char_pos()))?,
+                .map_err(|_| Error::InvalidNumber(s.pos()))?,
             _ => match s.consume_ascii_ident() {
                 "on" => 1,
                 "off" => 0,
@@ -358,18 +358,18 @@ mod tests {
         ($name:ident, $text:expr, $result:expr) => (
             #[test]
             fn $name() {
-                assert_eq!(parse_font_families($text).unwrap_err().to_string(), $result);
+                assert_eq!(parse_font_families($text).unwrap_err(), $result);
             }
         )
     }
-    font_family_err!(font_family_err_1, "Red/Black, sans-serif", "invalid ident");
-    font_family_err!(font_family_err_2, "\"Lucida\" Grande, sans-serif", "unexpected data at position 10");
-    font_family_err!(font_family_err_3, "Ahem!, sans-serif", "invalid ident");
-    font_family_err!(font_family_err_4, "test@foo, sans-serif", "invalid ident");
-    font_family_err!(font_family_err_5, "#POUND, sans-serif", "invalid ident");
-    font_family_err!(font_family_err_6, "Hawaii 5-0, sans-serif", "invalid ident");
-    font_family_err!(font_family_err_7, "Arial×Bold, sans-serif", "invalid ident");
-    font_family_err!(font_family_err_8, "-, sans-serif", "invalid ident");
+    font_family_err!(font_family_err_1, "Red/Black, sans-serif", Error::InvalidValue);
+    font_family_err!(font_family_err_2, "\"Lucida\" Grande, sans-serif", Error::UnexpectedData(9));
+    font_family_err!(font_family_err_3, "Ahem!, sans-serif", Error::InvalidValue);
+    font_family_err!(font_family_err_4, "test@foo, sans-serif", Error::InvalidValue);
+    font_family_err!(font_family_err_5, "#POUND, sans-serif", Error::InvalidValue);
+    font_family_err!(font_family_err_6, "Hawaii 5-0, sans-serif", Error::InvalidValue);
+    font_family_err!(font_family_err_7, "Arial×Bold, sans-serif", Error::InvalidValue);
+    font_family_err!(font_family_err_8, "-, sans-serif", Error::InvalidValue);
 
     impl<'a> FontShorthand<'a> {
         fn new(font_style: Option<&'a str>, font_variant: Option<&'a str>, font_weight: Option<&'a str>,
@@ -420,7 +420,7 @@ mod tests {
 
     font_shorthand_err!(font_shorthand_err_1, "", Error::UnexpectedData(0));
     font_shorthand_err!(font_shorthand_err_2, "Noto Sans", Error::UnexpectedData(0));
-    font_shorthand_err!(font_shorthand_err_3, "12pt  ", Error::UnexpectedEndOfStream);
+    font_shorthand_err!(font_shorthand_err_3, "12pt  ", Error::UnexpectedEnd);
     font_shorthand_err!(font_shorthand_err_4, "something 12pt 'Noto Sans'", Error::UnexpectedData(0));
     font_shorthand_err!(font_shorthand_err_5, "'Noto Sans' 13pt", Error::UnexpectedData(0));
     font_shorthand_err!(font_shorthand_err_6,
@@ -445,13 +445,13 @@ mod tests {
         Ok(features(&[(b"zero", 1), (b"liga", 0), (b"salt", 3), (b"ss01", 2)])));
     font_feature_settings!(font_feature_settings_no_space, "'tnum'1", Ok(features(&[(b"tnum", 1)])));
     font_feature_settings!(font_feature_settings_comma_in_tag, "',,,,'", Ok(features(&[(b",,,,", 1)])));
-    font_feature_settings!(font_feature_settings_err_empty, "", Err(Error::UnexpectedEndOfStream));
+    font_feature_settings!(font_feature_settings_err_empty, "", Err(Error::UnexpectedEnd));
     font_feature_settings!(font_feature_settings_err_unquoted, "tnum", Err(Error::InvalidValue));
     font_feature_settings!(font_feature_settings_err_short_tag, "'tnu'", Err(Error::InvalidValue));
     font_feature_settings!(font_feature_settings_err_non_ascii_tag, "'tnü'", Err(Error::InvalidValue));
     font_feature_settings!(font_feature_settings_err_negative, "'tnum' -1", Err(Error::InvalidValue));
-    font_feature_settings!(font_feature_settings_err_float, "'tnum' 1.5", Err(Error::InvalidString(vec![".".to_string(), ",".to_string()], 9)));
-    font_feature_settings!(font_feature_settings_err_trailing_comma, "'tnum',", Err(Error::UnexpectedEndOfStream));
+    font_feature_settings!(font_feature_settings_err_float, "'tnum' 1.5", Err(Error::UnexpectedData(8)));
+    font_feature_settings!(font_feature_settings_err_trailing_comma, "'tnum',", Err(Error::UnexpectedEnd));
     font_feature_settings!(font_feature_settings_err_missing_comma, "'tnum' 'zero'", Err(Error::InvalidValue));
 
     macro_rules! font_variant_numeric {

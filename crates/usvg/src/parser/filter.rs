@@ -52,9 +52,9 @@ pub(crate) fn convert(
     for func in svgtypes::FilterValueListParser::from(value) {
         let func = match func {
             Ok(v) => v,
-            Err(e) => {
+            Err(_) => {
                 // Skip the whole attribute list on error.
-                log::warn!("Failed to parse a filter value cause {}. Skipping.", e);
+                log::warn!("Failed to parse {} value: '{}'.", AId::Filter, value);
                 return Ok(Vec::new());
             }
         };

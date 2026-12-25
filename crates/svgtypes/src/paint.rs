@@ -119,7 +119,6 @@ impl<'a> Paint<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::ToString;
 
     macro_rules! test {
         ($name:ident, $text:expr, $result:expr) => (
@@ -144,13 +143,11 @@ mod tests {
         ($name:ident, $text:expr, $result:expr) => (
             #[test]
             fn $name() {
-                assert_eq!(Paint::from_str($text).unwrap_err().to_string(), $result);
+                assert_eq!(Paint::from_str($text).unwrap_err(), $result);
             }
         )
     }
 
-    test_err!(parse_err_1, "qwe", "invalid value");
-    test_err!(parse_err_2, "red icc-color(acmecmyk, 0.11, 0.48, 0.83, 0.00)", "invalid value");
-    // TODO: this
-//    test_err!(parse_err_3, "url(#qwe) red icc-color(acmecmyk, 0.11, 0.48, 0.83, 0.00)", "invalid color at 1:15");
+    test_err!(parse_err_1, "qwe", Error::InvalidValue);
+    test_err!(parse_err_2, "red icc-color(acmecmyk, 0.11, 0.48, 0.83, 0.00)", Error::InvalidValue);
 }

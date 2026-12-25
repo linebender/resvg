@@ -51,7 +51,7 @@ impl Stream<'_> {
 
         match f64::from_str(self.slice_back(start)) {
             Ok(n) if n.is_finite() => Ok(n),
-            _ => Err(Error::InvalidNumber(self.calc_char_pos_at(start))),
+            _ => Err(Error::InvalidNumber(start)),
         }
     }
 
@@ -68,7 +68,7 @@ impl Stream<'_> {
     /// Parses number from a list of numbers.
     pub fn parse_list_number(&mut self) -> Result<f64, Error> {
         if self.at_end() {
-            return Err(Error::UnexpectedEndOfStream);
+            return Err(Error::UnexpectedEnd);
         }
 
         let n = self.parse_number()?;
@@ -122,8 +122,7 @@ impl Iterator for NumberListParser<'_> {
 #[rustfmt::skip]
 #[cfg(test)]
 mod tests {
-    use alloc::string::ToString;
-    use crate::Stream;
+    use crate::{Error, Stream};
 
     macro_rules! test_p {
         ($name:ident, $text:expr, $result:expr) => (
@@ -167,8 +166,7 @@ mod tests {
             #[test]
             fn $name() {
                 let mut s = Stream::from($text);
-                assert_eq!(s.parse_number().unwrap_err().to_string(),
-                           "invalid number at position 1");
+                assert_eq!(s.parse_number().unwrap_err(), Error::InvalidNumber(0));
             }
         )
     }

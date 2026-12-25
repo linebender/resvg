@@ -233,12 +233,12 @@ fn next_impl(s: &mut Stream<'_>, prev_cmd: &mut Option<u8>) -> Result<PathSegmen
     let first_char = s.peek().unwrap_or_default();
 
     if !has_prev_cmd && !is_cmd(first_char) {
-        return Err(Error::UnexpectedData(s.calc_char_pos_at(start)));
+        return Err(Error::UnexpectedData(start));
     }
 
     if !has_prev_cmd && !matches!(first_char, b'M' | b'm') {
         // The first segment must be a MoveTo.
-        return Err(Error::UnexpectedData(s.calc_char_pos_at(start)));
+        return Err(Error::UnexpectedData(start));
     }
 
     // TODO: simplify
@@ -254,7 +254,7 @@ fn next_impl(s: &mut Stream<'_>, prev_cmd: &mut Option<u8>) -> Result<PathSegmen
 
         if p_cmd == b'Z' || p_cmd == b'z' {
             // ClosePath cannot be followed by a number.
-            return Err(Error::UnexpectedData(s.calc_char_pos_at(start)));
+            return Err(Error::UnexpectedData(start));
         }
 
         if p_cmd == b'M' || p_cmd == b'm' {
@@ -268,7 +268,7 @@ fn next_impl(s: &mut Stream<'_>, prev_cmd: &mut Option<u8>) -> Result<PathSegmen
             cmd = p_cmd;
         }
     } else {
-        return Err(Error::UnexpectedData(s.calc_char_pos_at(start)));
+        return Err(Error::UnexpectedData(start));
     }
 
     let cmdl = to_relative(cmd);
@@ -405,8 +405,8 @@ fn parse_flag(s: &mut Stream<'_>) -> Result<bool, Error> {
     let flag = match s.peek() {
         Some(b'0') => false,
         Some(b'1') => true,
-        Some(_) => return Err(Error::UnexpectedData(s.calc_char_pos())),
-        None => return Err(Error::UnexpectedEndOfStream),
+        Some(_) => return Err(Error::UnexpectedData(s.pos())),
+        None => return Err(Error::UnexpectedEnd),
     };
     s.advance(1);
     s.skip_separator();
