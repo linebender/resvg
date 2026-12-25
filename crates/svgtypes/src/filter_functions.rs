@@ -133,8 +133,7 @@ impl<'a> Iterator for FilterValueListParser<'a> {
             return None;
         }
 
-        if self.stream.starts_with(b"none") {
-            self.stream.advance(4);
+        if self.stream.eat("none") {
             self.stream.skip_spaces();
 
             if self.stream.at_end() {
@@ -161,12 +160,12 @@ impl<'a> FilterValueListParser<'a> {
         let start = s.pos();
         let name = s.consume_ascii_ident();
         s.skip_spaces();
-        s.consume_byte(b'(')?;
+        s.expect("(")?;
         s.skip_spaces();
 
         let value = match name.as_bytes() {
             b"blur" => {
-                if s.is_curr_byte_eq(b')') {
+                if s.peek() == Some(b')') {
                     FilterValue::Blur(Length::zero())
                 } else {
                     let value = parse_filter_positive_length(s)?;
@@ -175,7 +174,7 @@ impl<'a> FilterValueListParser<'a> {
             }
             b"drop-shadow" => parse_drop_shadow_func(s)?,
             b"hue-rotate" => {
-                if s.is_curr_byte_eq(b')') {
+                if s.peek() == Some(b')') {
                     FilterValue::HueRotate(Angle::new(0.0, AngleUnit::Degrees))
                 } else {
                     let value = parse_filter_angle(s)?;
@@ -190,8 +189,8 @@ impl<'a> FilterValueListParser<'a> {
             b"saturate" => FilterValue::Saturate(parse_generic_color_func(s)?),
             b"sepia" => FilterValue::Sepia(parse_generic_color_func(s)?),
             b"url" => {
-                s.consume_byte(b'#')?;
-                let link = s.consume_bytes(|_, c| c != b' ' && c != b')');
+                s.expect("#")?;
+                let link = s.take_while(|c| !c.is_ascii_whitespace() && c != b')');
                 if !link.is_empty() {
                     FilterValue::Url(link)
                 } else {
@@ -206,7 +205,7 @@ impl<'a> FilterValueListParser<'a> {
         };
 
         s.skip_spaces();
-        s.consume_byte(b')')?;
+        s.expect(")")?;
         s.skip_spaces();
 
         Ok(value)
@@ -217,7 +216,7 @@ impl<'a> FilterValueListParser<'a> {
 fn parse_drop_shadow_func<'a>(
     s: &mut Stream<'a>,
 ) -> Result<FilterValue<'a>, FilterValueListParserError> {
-    if s.is_curr_byte_eq(b')') {
+    if s.peek() == Some(b')') {
         let pos = s.calc_char_pos();
         return Err(FilterValueListParserError::MissingDropShadowOffset(pos));
     }
@@ -228,9 +227,8 @@ fn parse_drop_shadow_func<'a>(
     if let Some(c) = s.try_parse_color() {
         color = Some(c);
         s.skip_spaces();
-    } else if s.starts_with(b"currentColor") {
+    } else if s.eat("currentColor") {
         is_current_color = true;
-        s.advance(12);
         s.skip_spaces();
     }
 
@@ -252,8 +250,8 @@ fn parse_drop_shadow_func<'a>(
         if let Some(c) = s.try_parse_color() {
             color = Some(c);
             s.skip_spaces();
-        } else if s.starts_with(b"currentColor") {
-            s.advance(12);
+        } else {
+            s.eat("currentColor");
         }
     }
 
@@ -267,7 +265,7 @@ fn parse_drop_shadow_func<'a>(
 
 #[inline(never)]
 fn parse_generic_color_func(s: &mut Stream<'_>) -> Result<f64, FilterValueListParserError> {
-    if s.is_curr_byte_eq(b')') {
+    if s.peek() == Some(b')') {
         Ok(1.0)
     } else {
         let start = s.pos();
@@ -313,34 +311,20 @@ fn parse_filter_positive_length(s: &mut Stream<'_>) -> Result<Length, FilterValu
 
 // Just like a normal angle, but units are mandatory.
 fn parse_filter_angle(s: &mut Stream<'_>) -> Result<Angle, FilterValueListParserError> {
-    s.skip_spaces();
-
     let start = s.pos();
     let n = s.parse_number()?;
 
-    let u = if s.starts_with(b"deg") {
-        s.advance(3);
-        AngleUnit::Degrees
-    } else if s.starts_with(b"grad") {
-        s.advance(4);
-        AngleUnit::Gradians
-    } else if s.starts_with(b"rad") {
-        s.advance(3);
-        AngleUnit::Radians
-    } else if s.starts_with(b"turn") {
-        s.advance(4);
-        AngleUnit::Turns
-    } else {
+    let unit = match s.parse_angle_unit() {
+        Some(unit) => unit,
         // Only zero value allowed to be unit-less.
-        if n == 0.0 {
-            AngleUnit::Degrees
-        } else {
+        None if n == 0.0 => AngleUnit::Degrees,
+        None => {
             let pos = s.calc_char_pos_at(start);
             return Err(FilterValueListParserError::InvalidAngle(pos));
         }
     };
 
-    Ok(Angle::new(n, u))
+    Ok(Angle::new(n, unit))
 }
 
 #[rustfmt::skip]

@@ -3,7 +3,7 @@
 
 use core::str::FromStr;
 
-use crate::{ByteExt, Error, Stream};
+use crate::{Error, Stream};
 
 /// An [SVG number](https://www.w3.org/TR/SVG2/types.html#InterfaceSVGNumber).
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -36,69 +36,40 @@ impl Stream<'_> {
     ///
     /// Returns only `InvalidNumber`.
     pub fn parse_number(&mut self) -> Result<f64, Error> {
-        // Strip off leading whitespaces.
         self.skip_spaces();
 
         let start = self.pos();
+        self.skip_sign();
+        self.skip_digits();
 
-        if self.at_end() {
-            return Err(Error::InvalidNumber(self.calc_char_pos_at(start)));
-        }
-
-        self.parse_number_impl()
-            .map_err(|_| Error::InvalidNumber(self.calc_char_pos_at(start)))
-    }
-
-    fn parse_number_impl(&mut self) -> Result<f64, Error> {
-        let start = self.pos();
-
-        let mut c = self.curr_byte()?;
-
-        // Consume sign.
-        if c.is_sign() {
-            self.advance(1);
-            c = self.curr_byte()?;
-        }
-
-        // Consume integer.
-        match c {
-            b'0'..=b'9' => self.skip_digits(),
-            b'.' => {}
-            _ => return Err(Error::InvalidNumber(0)),
-        }
-
-        // Consume fraction.
-        if let Ok(b'.') = self.curr_byte() {
-            self.advance(1);
+        if self.eat(".") {
             self.skip_digits();
         }
 
-        // Consume exponent. Without digits, `e` belongs to a unit like `em`.
+        // Without digits, `e` belongs to a unit like `em`.
         let mut exponent = *self;
-        if matches!(exponent.curr_byte(), Ok(b'e' | b'E')) {
-            exponent.advance(1);
+        if exponent.eat("e") || exponent.eat("E") {
+            exponent.skip_sign();
 
-            if exponent.curr_byte().is_ok_and(|c| c.is_sign()) {
-                exponent.advance(1);
-            }
-
-            if exponent.curr_byte().is_ok_and(|c| c.is_digit()) {
-                exponent.skip_digits();
+            if !exponent.skip_digits().is_empty() {
                 *self = exponent;
             }
         }
 
-        let s = self.slice_back(start);
-
-        // Use the default f64 parser now.
-        if let Ok(n) = f64::from_str(s) {
-            // inf, nan, etc. are an error.
-            if n.is_finite() {
-                return Ok(n);
-            }
+        match f64::from_str(self.slice_back(start)) {
+            Ok(n) if n.is_finite() => Ok(n),
+            _ => Err(Error::InvalidNumber(self.calc_char_pos_at(start))),
         }
+    }
 
-        Err(Error::InvalidNumber(0))
+    fn skip_sign(&mut self) {
+        if matches!(self.peek(), Some(b'+' | b'-')) {
+            self.advance(1);
+        }
+    }
+
+    fn skip_digits(&mut self) -> &str {
+        self.take_while(|c| c.is_ascii_digit())
     }
 
     /// Parses number from a list of numbers.
@@ -108,8 +79,7 @@ impl Stream<'_> {
         }
 
         let n = self.parse_number()?;
-        self.skip_spaces();
-        self.parse_list_separator();
+        self.skip_separator();
         Ok(n)
     }
 }

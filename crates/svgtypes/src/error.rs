@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 
 /// List of all errors.
@@ -32,13 +31,6 @@ pub enum Error {
     /// this error will be returned.
     InvalidIdent,
 
-    /// An invalid/unexpected character.
-    ///
-    /// The first byte is an actual one, others - expected.
-    ///
-    /// We are using a single value to reduce the struct size.
-    InvalidChar(Vec<u8>, usize),
-
     /// An unexpected character instead of an XML space.
     ///
     /// The first string is an actual one, others - expected.
@@ -64,22 +56,6 @@ impl core::fmt::Display for Error {
             }
             Self::InvalidIdent => {
                 write!(f, "invalid ident")
-            }
-            Self::InvalidChar(ref chars, pos) => {
-                // Vec<u8> -> Vec<String>
-                let list: Vec<String> = chars
-                    .iter()
-                    .skip(1)
-                    .map(|c| String::from_utf8(vec![*c]).unwrap())
-                    .collect();
-
-                write!(
-                    f,
-                    "expected '{}' not '{}' at position {}",
-                    list.join("', '"),
-                    chars[0] as char,
-                    pos
-                )
             }
             Self::InvalidString(ref strings, pos) => {
                 write!(

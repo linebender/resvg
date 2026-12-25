@@ -145,7 +145,7 @@ impl TransformListParser<'_> {
         let start = s.pos();
         let name = s.consume_ascii_ident();
         s.skip_spaces();
-        s.consume_byte(b'(')?;
+        s.expect("(")?;
 
         let t = match name.as_bytes() {
             b"matrix" => TransformListToken::Matrix {
@@ -160,7 +160,7 @@ impl TransformListParser<'_> {
                 let x = s.parse_list_number()?;
                 s.skip_spaces();
 
-                let y = if s.is_curr_byte_eq(b')') {
+                let y = if s.peek() == Some(b')') {
                     // 'If <ty> is not provided, it is assumed to be zero.'
                     0.0
                 } else {
@@ -173,7 +173,7 @@ impl TransformListParser<'_> {
                 let x = s.parse_list_number()?;
                 s.skip_spaces();
 
-                let y = if s.is_curr_byte_eq(b')') {
+                let y = if s.peek() == Some(b')') {
                     // 'If <sy> is not provided, it is assumed to be equal to <sx>.'
                     x
                 } else {
@@ -186,7 +186,7 @@ impl TransformListParser<'_> {
                 let a = s.parse_list_number()?;
                 s.skip_spaces();
 
-                if !s.is_curr_byte_eq(b')') {
+                if s.peek() != Some(b')') {
                     // 'If optional parameters <cx> and <cy> are supplied, the rotate is about the
                     // point (cx, cy). The operation represents the equivalent of the following
                     // specification:
@@ -213,12 +213,8 @@ impl TransformListParser<'_> {
         };
 
         s.skip_spaces();
-        s.consume_byte(b')')?;
-        s.skip_spaces();
-
-        if s.is_curr_byte_eq(b',') {
-            s.advance(1);
-        }
+        s.expect(")")?;
+        s.skip_separator();
 
         Ok(t)
     }

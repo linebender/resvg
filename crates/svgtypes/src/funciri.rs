@@ -64,46 +64,34 @@ impl<'a> FuncIRI<'a> {
 impl<'a> Stream<'a> {
     pub fn parse_iri(&mut self) -> Result<&'a str, Error> {
         self.skip_spaces();
-        self.consume_byte(b'#')?;
-        let link = self.consume_bytes(|_, c| c != b' ');
+        self.expect("#")?;
+        let link = self.take_while(|c| !c.is_ascii_whitespace());
+
         if link.is_empty() {
             return Err(Error::InvalidValue);
         }
+
         Ok(link)
     }
 
     pub fn parse_func_iri(&mut self) -> Result<&'a str, Error> {
         self.skip_spaces();
-        self.consume_string(b"url(")?;
+        self.expect("url(")?;
         self.skip_spaces();
 
-        let quote = match self.curr_byte() {
-            Ok(b'\'') | Ok(b'"') => self.curr_byte().ok(),
-            _ => None,
-        };
-        if quote.is_some() {
-            self.advance(1);
-            self.skip_spaces();
-        }
-        self.consume_byte(b'#')?;
-        let link = if let Some(quote) = quote {
-            self.consume_bytes(|_, c| c != quote).trim_end()
+        let url = if matches!(self.peek(), Some(b'\'' | b'"')) {
+            self.parse_quoted_string()?.trim()
         } else {
-            self.consume_bytes(|_, c| c != b' ' && c != b')')
+            self.take_while(|c| !c.is_ascii_whitespace() && c != b')')
         };
-        if link.is_empty() {
-            return Err(Error::InvalidValue);
-        }
-        // Non-paired quotes is an error.
-        if link.contains('\'') || link.contains('"') {
-            return Err(Error::InvalidValue);
-        }
+
+        let link = url
+            .strip_prefix('#')
+            .filter(|link| !link.is_empty() && !link.contains(['\'', '"']))
+            .ok_or(Error::InvalidValue)?;
+
         self.skip_spaces();
-        if let Some(quote) = quote {
-            self.consume_byte(quote)?;
-            self.skip_spaces();
-        }
-        self.consume_byte(b')')?;
+        self.expect(")")?;
         Ok(link)
     }
 }

@@ -19,6 +19,18 @@ pub enum LengthUnit {
     Percent,
 }
 
+const UNITS: [(&str, LengthUnit); 9] = [
+    ("em", LengthUnit::Em),
+    ("ex", LengthUnit::Ex),
+    ("px", LengthUnit::Px),
+    ("in", LengthUnit::In),
+    ("cm", LengthUnit::Cm),
+    ("mm", LengthUnit::Mm),
+    ("pt", LengthUnit::Pt),
+    ("pc", LengthUnit::Pc),
+    ("%", LengthUnit::Percent),
+];
+
 /// Representation of the [`<length>`] type.
 ///
 /// [`<length>`]: https://www.w3.org/TR/SVG2/types.html#InterfaceSVGLength
@@ -89,43 +101,9 @@ impl Stream<'_> {
     ///
     /// - Suffix must be lowercase, otherwise it will be an error.
     pub fn parse_length(&mut self) -> Result<Length, Error> {
-        self.skip_spaces();
-
         let n = self.parse_number()?;
-
-        if self.at_end() {
-            return Ok(Length::new(n, LengthUnit::None));
-        }
-
-        let u = if self.starts_with(b"%") {
-            LengthUnit::Percent
-        } else if self.starts_with(b"em") {
-            LengthUnit::Em
-        } else if self.starts_with(b"ex") {
-            LengthUnit::Ex
-        } else if self.starts_with(b"px") {
-            LengthUnit::Px
-        } else if self.starts_with(b"in") {
-            LengthUnit::In
-        } else if self.starts_with(b"cm") {
-            LengthUnit::Cm
-        } else if self.starts_with(b"mm") {
-            LengthUnit::Mm
-        } else if self.starts_with(b"pt") {
-            LengthUnit::Pt
-        } else if self.starts_with(b"pc") {
-            LengthUnit::Pc
-        } else {
-            LengthUnit::None
-        };
-
-        match u {
-            LengthUnit::Percent => self.advance(1),
-            LengthUnit::None => {}
-            _ => self.advance(2),
-        }
-
-        Ok(Length::new(n, u))
+        let unit = UNITS.iter().find(|(name, _)| self.eat(name));
+        Ok(Length::new(n, unit.map_or(LengthUnit::None, |(_, u)| *u)))
     }
 
     /// Parses length from a list of lengths.
@@ -135,8 +113,7 @@ impl Stream<'_> {
         }
 
         let l = self.parse_length()?;
-        self.skip_spaces();
-        self.parse_list_separator();
+        self.skip_separator();
         Ok(l)
     }
 }

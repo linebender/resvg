@@ -67,31 +67,21 @@ impl Stream<'_> {
     ///
     /// - Suffix must be lowercase, otherwise it will be an error.
     pub fn parse_angle(&mut self) -> Result<Angle, Error> {
-        self.skip_spaces();
-
         let n = self.parse_number()?;
+        let unit = self.parse_angle_unit().unwrap_or(AngleUnit::Degrees);
+        Ok(Angle::new(n, unit))
+    }
 
-        if self.at_end() {
-            return Ok(Angle::new(n, AngleUnit::Degrees));
-        }
+    pub fn parse_angle_unit(&mut self) -> Option<AngleUnit> {
+        const UNITS: [(&str, AngleUnit); 4] = [
+            ("deg", AngleUnit::Degrees),
+            ("grad", AngleUnit::Gradians),
+            ("rad", AngleUnit::Radians),
+            ("turn", AngleUnit::Turns),
+        ];
 
-        let u = if self.starts_with(b"deg") {
-            self.advance(3);
-            AngleUnit::Degrees
-        } else if self.starts_with(b"grad") {
-            self.advance(4);
-            AngleUnit::Gradians
-        } else if self.starts_with(b"rad") {
-            self.advance(3);
-            AngleUnit::Radians
-        } else if self.starts_with(b"turn") {
-            self.advance(4);
-            AngleUnit::Turns
-        } else {
-            AngleUnit::Degrees
-        };
-
-        Ok(Angle::new(n, u))
+        let (_, unit) = UNITS.iter().find(|(name, _)| self.eat(name))?;
+        Some(*unit)
     }
 
     /// Parses angle from a list of numbers.
@@ -101,8 +91,7 @@ impl Stream<'_> {
         }
 
         let a = self.parse_angle()?;
-        self.skip_spaces();
-        self.parse_list_separator();
+        self.skip_separator();
         Ok(a)
     }
 }

@@ -80,14 +80,14 @@ impl<'a> Paint<'a> {
             "context-stroke" => Ok(Paint::ContextStroke),
             _ => {
                 let mut s = Stream::from(text);
-                if s.starts_with(b"url(") {
+                if text.starts_with("url(") {
                     match s.parse_func_iri() {
                         Ok(link) => {
                             s.skip_spaces();
 
                             // get fallback
                             if !s.at_end() {
-                                let fallback = s.slice_tail();
+                                let fallback = s.rest();
                                 match fallback {
                                     "none" => Ok(Paint::FuncIRI(link, Some(PaintFallback::None))),
                                     "currentColor" => {

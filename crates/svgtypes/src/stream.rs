@@ -2,105 +2,37 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use crate::Error;
-use alloc::borrow::ToOwned;
+use alloc::string::ToString;
 use alloc::vec;
 
-/// Extension methods for XML-subset only operations.
-pub(crate) trait ByteExt {
-    /// Checks if a byte is a numeric sign.
-    fn is_sign(&self) -> bool;
-
-    /// Checks if a byte is a digit.
-    ///
-    /// `[0-9]`
-    fn is_digit(&self) -> bool;
-
-    /// Checks if a byte is a hex digit.
-    ///
-    /// `[0-9A-Fa-f]`
-    fn is_hex_digit(&self) -> bool;
-
-    /// Checks if a byte is a space.
-    ///
-    /// `[ \r\n\t]`
-    fn is_space(&self) -> bool;
-
-    /// Checks if a byte is an ASCII ident char.
-    fn is_ascii_ident(&self) -> bool;
+fn is_name_start(c: char) -> bool {
+    c == '_' || c.is_ascii_alphabetic() || is_non_ascii_ident(c)
 }
 
-impl ByteExt for u8 {
-    #[inline]
-    fn is_sign(&self) -> bool {
-        matches!(*self, b'+' | b'-')
-    }
-
-    #[inline]
-    fn is_digit(&self) -> bool {
-        self.is_ascii_digit()
-    }
-
-    #[inline]
-    fn is_hex_digit(&self) -> bool {
-        self.is_ascii_hexdigit()
-    }
-
-    #[inline]
-    fn is_space(&self) -> bool {
-        matches!(*self, b' ' | b'\t' | b'\n' | b'\r')
-    }
-
-    #[inline]
-    fn is_ascii_ident(&self) -> bool {
-        matches!(*self, b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | b'-' | b'_')
-    }
+fn is_name_char(c: char) -> bool {
+    c == '-' || c.is_ascii_digit() || is_name_start(c)
 }
 
-trait CharExt {
-    fn is_name_start(&self) -> bool;
-    fn is_name_char(&self) -> bool;
-    fn is_non_ascii_ident(&self) -> bool;
-}
-
-impl CharExt for char {
-    #[inline]
-    fn is_name_start(&self) -> bool {
-        match *self {
-            '_' | 'a'..='z' | 'A'..='Z' => true,
-            _ => self.is_non_ascii_ident(),
-        }
-    }
-
-    #[inline]
-    fn is_name_char(&self) -> bool {
-        match *self {
-            '_' | 'a'..='z' | 'A'..='Z' | '0'..='9' | '-' => true,
-            _ => self.is_non_ascii_ident(),
-        }
-    }
-
-    /// <https://www.w3.org/TR/css-syntax-3/#non-ascii-ident-code-point>
-    #[inline]
-    fn is_non_ascii_ident(&self) -> bool {
-        matches!(
-            *self,
-            '\u{B7}'
-                | '\u{C0}'..='\u{D6}'
-                | '\u{D8}'..='\u{F6}'
-                | '\u{F8}'..='\u{37D}'
-                | '\u{37F}'..='\u{1FFF}'
-                | '\u{200C}'
-                | '\u{200D}'
-                | '\u{203F}'
-                | '\u{2040}'
-                | '\u{2070}'..='\u{218F}'
-                | '\u{2C00}'..='\u{2FEF}'
-                | '\u{3001}'..='\u{D7FF}'
-                | '\u{F900}'..='\u{FDCF}'
-                | '\u{FDF0}'..='\u{FFFD}'
-                | '\u{10000}'..
-        )
-    }
+/// <https://www.w3.org/TR/css-syntax-3/#non-ascii-ident-code-point>
+fn is_non_ascii_ident(c: char) -> bool {
+    matches!(
+        c,
+        '\u{B7}'
+            | '\u{C0}'..='\u{D6}'
+            | '\u{D8}'..='\u{F6}'
+            | '\u{F8}'..='\u{37D}'
+            | '\u{37F}'..='\u{1FFF}'
+            | '\u{200C}'
+            | '\u{200D}'
+            | '\u{203F}'
+            | '\u{2040}'
+            | '\u{2070}'..='\u{218F}'
+            | '\u{2C00}'..='\u{2FEF}'
+            | '\u{3001}'..='\u{D7FF}'
+            | '\u{F900}'..='\u{FDCF}'
+            | '\u{FDF0}'..='\u{FFFD}'
+            | '\u{10000}'..
+    )
 }
 
 /// A streaming text parsing interface.
@@ -152,102 +84,91 @@ impl<'a> Stream<'a> {
     }
 
     /// Checks if the stream is reached the end.
-    ///
-    /// Any [`pos()`] value larger than original text length indicates stream end.
-    ///
-    /// Accessing stream after reaching end via safe methods will produce
-    /// an `UnexpectedEndOfStream` error.
-    ///
-    /// Accessing stream after reaching end via *_unchecked methods will produce
-    /// a Rust's bound checking error.
-    ///
-    /// [`pos()`]: #method.pos
     #[inline]
     pub fn at_end(&self) -> bool {
-        self.pos >= self.text.len()
+        self.pos == self.text.len()
     }
 
-    /// Returns a byte from a current stream position.
-    ///
-    /// # Errors
-    ///
-    /// - `UnexpectedEndOfStream`
+    /// Returns the text from the current position to the end.
     #[inline]
-    pub fn curr_byte(&self) -> Result<u8, Error> {
-        if self.at_end() {
-            return Err(Error::UnexpectedEndOfStream);
-        }
-
-        Ok(self.curr_byte_unchecked())
+    pub fn rest(&self) -> &'a str {
+        &self.text[self.pos..]
     }
 
+    /// Returns the text from `pos` to the current position.
     #[inline]
-    pub fn chars(&self) -> core::str::Chars<'a> {
-        self.text[self.pos..].chars()
+    pub fn slice_back(&self, pos: usize) -> &'a str {
+        &self.text[pos..self.pos]
     }
 
-    /// Returns a byte from a current stream position.
-    ///
-    /// # Panics
-    ///
-    /// - if the current position is after the end of the data
+    /// Returns the byte at the current position.
     #[inline]
-    pub fn curr_byte_unchecked(&self) -> u8 {
-        self.text.as_bytes()[self.pos]
-    }
-
-    /// Checks that current byte is equal to provided.
-    ///
-    /// Returns `false` if no bytes left.
-    #[inline]
-    pub fn is_curr_byte_eq(&self, c: u8) -> bool {
-        if !self.at_end() {
-            self.curr_byte_unchecked() == c
-        } else {
-            false
-        }
+    pub fn peek(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.pos).copied()
     }
 
     /// Advances by `n` bytes.
     #[inline]
     pub fn advance(&mut self, n: usize) {
-        debug_assert!(self.pos + n <= self.text.len());
         self.pos += n;
     }
 
-    /// Skips whitespaces.
-    ///
-    /// Accepted values: `' ' \n \r \t`.
-    pub fn skip_spaces(&mut self) {
-        while !self.at_end() && self.curr_byte_unchecked().is_space() {
-            self.advance(1);
-        }
-    }
-
-    /// Checks that the stream starts with a selected text.
-    ///
-    /// We are using `&[u8]` instead of `&str` for performance reasons.
+    /// Skips `text` if the stream continues with it.
     #[inline]
-    pub fn starts_with(&self, text: &[u8]) -> bool {
-        self.text.as_bytes()[self.pos..].starts_with(text)
+    pub fn eat(&mut self, text: &str) -> bool {
+        let found = self.text.as_bytes()[self.pos..].starts_with(text.as_bytes());
+
+        if found {
+            self.advance(text.len());
+        }
+
+        found
     }
 
-    /// Consumes current byte if it's equal to the provided byte.
-    ///
-    /// # Errors
-    ///
-    /// - `InvalidChar`
-    /// - `UnexpectedEndOfStream`
-    pub fn consume_byte(&mut self, c: u8) -> Result<(), Error> {
-        if self.curr_byte()? != c {
-            return Err(Error::InvalidChar(
-                vec![self.curr_byte_unchecked(), c],
+    /// Skips `text`, which has to be next.
+    pub fn expect(&mut self, text: &str) -> Result<(), Error> {
+        if self.at_end() {
+            return Err(Error::UnexpectedEndOfStream);
+        }
+
+        if !self.eat(text) {
+            let actual = self.rest().chars().take(text.len()).collect();
+
+            return Err(Error::InvalidString(
+                vec![actual, text.to_string()],
                 self.calc_char_pos(),
             ));
         }
 
-        self.advance(1);
         Ok(())
+    }
+
+    /// Consumes bytes as long as `f` returns `true`.
+    ///
+    /// To end at a char boundary, `f` may only return `false` for ASCII bytes
+    /// or the first byte of a char.
+    #[inline]
+    pub fn take_while(&mut self, mut f: impl FnMut(u8) -> bool) -> &'a str {
+        let start = self.pos;
+
+        while self.peek().is_some_and(&mut f) {
+            self.advance(1);
+        }
+
+        self.slice_back(start)
+    }
+
+    /// Skips white space.
+    #[inline]
+    pub fn skip_spaces(&mut self) {
+        self.take_while(|c| c.is_ascii_whitespace());
+    }
+
+    /// Skips the separator between two values of a list, which is white space and/or a comma.
+    #[inline]
+    pub fn skip_separator(&mut self) {
+        self.skip_spaces();
+        self.eat(",");
     }
 
     /// Parses a single [ident](https://drafts.csswg.org/css-syntax-3/#typedef-ident-token).
@@ -256,42 +177,21 @@ impl<'a> Stream<'a> {
     ///
     /// - `InvalidIdent`
     pub fn parse_ident(&mut self) -> Result<&'a str, Error> {
-        let start = self.pos();
+        let rest = self.rest();
+        let name = rest.strip_prefix('-').unwrap_or(rest);
 
-        if self.curr_byte() == Ok(b'-') {
-            self.advance(1);
-        }
-
-        let mut iter = self.chars();
-        if let Some(c) = iter.next() {
-            if c.is_name_start() {
-                self.advance(c.len_utf8());
-            } else {
-                return Err(Error::InvalidIdent);
-            }
-        }
-
-        for c in iter {
-            if c.is_name_char() {
-                self.advance(c.len_utf8());
-            } else {
-                break;
-            }
-        }
-
-        if start == self.pos() {
+        if !name.starts_with(|c| c == '-' || is_name_start(c)) {
             return Err(Error::InvalidIdent);
         }
 
-        let name = self.slice_back(start);
-        Ok(name)
+        let len = rest.find(|c| !is_name_char(c)).unwrap_or(rest.len());
+        self.advance(len);
+        Ok(&rest[..len])
     }
 
     /// Consumes a single ident consisting of ASCII characters, if available.
     pub fn consume_ascii_ident(&mut self) -> &'a str {
-        let start = self.pos;
-        self.skip_bytes(|_, c| c.is_ascii_ident());
-        self.slice_back(start)
+        self.take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
     }
 
     /// Parses a single [quoted string](https://drafts.csswg.org/css-syntax-3/#typedef-string-token)
@@ -301,124 +201,34 @@ impl<'a> Stream<'a> {
     /// - `UnexpectedEndOfStream`
     /// - `InvalidValue`
     pub fn parse_quoted_string(&mut self) -> Result<&'a str, Error> {
-        // Check for opening quote.
-        let quote = self.curr_byte()?;
-
-        if quote != b'\'' && quote != b'"' {
-            return Err(Error::InvalidValue);
-        }
-
-        let mut prev = quote;
+        let quote = match self.peek() {
+            Some(c @ (b'\'' | b'"')) => c,
+            Some(_) => return Err(Error::InvalidValue),
+            None => return Err(Error::UnexpectedEndOfStream),
+        };
         self.advance(1);
 
-        let start = self.pos();
+        let mut prev = quote;
+        let value = self.take_while(|c| {
+            let is_end = c == quote && prev != b'\\';
+            prev = c;
+            !is_end
+        });
 
-        while !self.at_end() {
-            let curr = self.curr_byte_unchecked();
-
-            // Advance until the closing quote.
-            if curr == quote {
-                // Check for escaped quote.
-                if prev != b'\\' {
-                    break;
-                }
-            }
-
-            prev = curr;
-            self.advance(1);
-        }
-
-        let value = self.slice_back(start);
-
-        // Check for closing quote.
-        self.consume_byte(quote)?;
-
-        Ok(value)
-    }
-
-    /// Consumes selected string.
-    ///
-    /// # Errors
-    ///
-    /// - `InvalidChar`
-    /// - `UnexpectedEndOfStream`
-    pub fn consume_string(&mut self, text: &[u8]) -> Result<(), Error> {
         if self.at_end() {
             return Err(Error::UnexpectedEndOfStream);
         }
 
-        if !self.starts_with(text) {
-            let len = core::cmp::min(text.len(), self.text.len() - self.pos);
-            // Collect chars and do not slice a string,
-            // because the `len` can be on the char boundary.
-            // Which lead to a panic.
-            let actual = self.text[self.pos..].chars().take(len).collect();
-
-            // Assume that all input `text` are valid UTF-8 strings, so unwrap is safe.
-            let expected = core::str::from_utf8(text).unwrap().to_owned();
-
-            return Err(Error::InvalidString(
-                vec![actual, expected],
-                self.calc_char_pos(),
-            ));
-        }
-
-        self.advance(text.len());
-        Ok(())
-    }
-
-    /// Consumes bytes by the predicate and returns them.
-    ///
-    /// The result can be empty.
-    pub fn consume_bytes<F>(&mut self, f: F) -> &'a str
-    where
-        F: Fn(&Stream<'_>, u8) -> bool,
-    {
-        let start = self.pos();
-        self.skip_bytes(f);
-        self.slice_back(start)
-    }
-
-    /// Consumes bytes by the predicate.
-    pub fn skip_bytes<F>(&mut self, f: F)
-    where
-        F: Fn(&Stream<'_>, u8) -> bool,
-    {
-        while !self.at_end() {
-            let c = self.curr_byte_unchecked();
-            if f(self, c) {
-                self.advance(1);
-            } else {
-                break;
-            }
-        }
-    }
-
-    /// Slices data from `pos` to the current position.
-    #[inline]
-    pub fn slice_back(&self, pos: usize) -> &'a str {
-        &self.text[pos..self.pos]
-    }
-
-    /// Slices data from the current position to the end.
-    #[inline]
-    pub fn slice_tail(&self) -> &'a str {
-        &self.text[self.pos..]
+        self.advance(1);
+        Ok(value)
     }
 
     /// Parses number or percent from the stream.
     ///
     /// Percent value will be normalized.
     pub fn parse_number_or_percent(&mut self) -> Result<f64, Error> {
-        self.skip_spaces();
-
         let n = self.parse_number()?;
-        if self.starts_with(b"%") {
-            self.advance(1);
-            Ok(n / 100.0)
-        } else {
-            Ok(n)
-        }
+        Ok(if self.eat("%") { n / 100.0 } else { n })
     }
 
     /// Parses number or percent from a list of numbers and/or percents.
@@ -428,20 +238,7 @@ impl<'a> Stream<'a> {
         }
 
         let l = self.parse_number_or_percent()?;
-        self.skip_spaces();
-        self.parse_list_separator();
+        self.skip_separator();
         Ok(l)
-    }
-
-    /// Skips digits.
-    pub fn skip_digits(&mut self) {
-        self.skip_bytes(|_, c| c.is_digit());
-    }
-
-    #[inline]
-    pub(crate) fn parse_list_separator(&mut self) {
-        if self.is_curr_byte_eq(b',') {
-            self.advance(1);
-        }
     }
 }
