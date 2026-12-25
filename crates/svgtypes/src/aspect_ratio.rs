@@ -5,7 +5,7 @@ use crate::{Error, Stream};
 
 /// Representation of the `align` value of the [`preserveAspectRatio`] attribute.
 ///
-/// [`preserveAspectRatio`]: https://www.w3.org/TR/SVG11/coords.html#PreserveAspectRatioAttribute
+/// [`preserveAspectRatio`]: https://www.w3.org/TR/SVG2/coords.html#PreserveAspectRatioAttribute
 #[allow(missing_docs)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Align {
@@ -23,15 +23,9 @@ pub enum Align {
 
 /// Representation of the [`preserveAspectRatio`] attribute.
 ///
-/// SVG 2 removed the `defer` keyword, but we still support it.
-///
-/// [`preserveAspectRatio`]: https://www.w3.org/TR/SVG11/coords.html#PreserveAspectRatioAttribute
+/// [`preserveAspectRatio`]: https://www.w3.org/TR/SVG2/coords.html#PreserveAspectRatioAttribute
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct AspectRatio {
-    /// `<defer>` value.
-    ///
-    /// Set to `true` when `defer` value is present.
-    pub defer: bool,
     /// `<align>` value.
     pub align: Align,
     /// `<meetOrSlice>` value.
@@ -48,13 +42,6 @@ impl core::str::FromStr for AspectRatio {
         let mut s = Stream::from(text);
 
         s.skip_spaces();
-
-        let defer = s.starts_with(b"defer");
-        if defer {
-            s.advance(5);
-            s.consume_byte(b' ')?;
-            s.skip_spaces();
-        }
 
         let start = s.pos();
         let align = s.consume_ascii_ident();
@@ -86,11 +73,7 @@ impl core::str::FromStr for AspectRatio {
             };
         }
 
-        Ok(Self {
-            defer,
-            align,
-            slice,
-        })
+        Ok(Self { align, slice })
     }
 }
 
@@ -98,7 +81,6 @@ impl Default for AspectRatio {
     #[inline]
     fn default() -> Self {
         Self {
-            defer: false,
             align: Align::XMidYMid,
             slice: false,
         }
@@ -122,31 +104,21 @@ mod tests {
     }
 
     test!(parse_1, "none", AspectRatio {
-        defer: false,
         align: Align::None,
         slice: false,
     });
 
-    test!(parse_2, "defer none", AspectRatio {
-        defer: true,
-        align: Align::None,
-        slice: false,
-    });
-
-    test!(parse_3, "xMinYMid", AspectRatio {
-        defer: false,
+    test!(parse_2, "xMinYMid", AspectRatio {
         align: Align::XMinYMid,
         slice: false,
     });
 
-    test!(parse_4, "xMinYMid slice", AspectRatio {
-        defer: false,
+    test!(parse_3, "xMinYMid slice", AspectRatio {
         align: Align::XMinYMid,
         slice: true,
     });
 
-    test!(parse_5, "xMinYMid meet", AspectRatio {
-        defer: false,
+    test!(parse_4, "xMinYMid meet", AspectRatio {
         align: Align::XMinYMid,
         slice: false,
     });
