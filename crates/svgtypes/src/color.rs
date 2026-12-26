@@ -1,7 +1,7 @@
 // Copyright 2021 the SVG Types Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use crate::{ByteExt, Error, Stream, colors};
+use crate::{Error, Stream, colors};
 
 #[cfg(not(feature = "std"))]
 use kurbo::common::FloatFuncs;
@@ -31,14 +31,9 @@ impl Color {
     }
 
     /// Constructs a new `Color` from RGB values in the range 0..1.
-    #[inline]
-    fn new_rgb_f32(red: f32, green: f32, blue: f32) -> Self {
-        Self {
-            red: (red * 255.0).round() as u8,
-            green: (green * 255.0).round() as u8,
-            blue: (blue * 255.0).round() as u8,
-            alpha: 255,
-        }
+    fn new_rgb_f32(rgb: [f32; 3]) -> Self {
+        let [red, green, blue] = rgb.map(|c| (c * 255.0).round() as u8);
+        Self::new_rgb(red, green, blue)
     }
 
     /// Constructs a new `Color` from RGBA values.
@@ -63,65 +58,13 @@ impl Color {
     pub fn white() -> Self {
         Self::new_rgb(255, 255, 255)
     }
-
-    /// Constructs a new `Color` set to gray.
-    #[inline]
-    pub fn gray() -> Self {
-        Self::new_rgb(128, 128, 128)
-    }
-
-    /// Constructs a new `Color` set to red.
-    #[inline]
-    pub fn red() -> Self {
-        Self::new_rgb(255, 0, 0)
-    }
-
-    /// Constructs a new `Color` set to green.
-    #[inline]
-    pub fn green() -> Self {
-        Self::new_rgb(0, 128, 0)
-    }
-
-    /// Constructs a new `Color` set to blue.
-    #[inline]
-    pub fn blue() -> Self {
-        Self::new_rgb(0, 0, 255)
-    }
 }
 
 impl core::str::FromStr for Color {
     type Err = Error;
 
-    /// Parses [CSS3](https://www.w3.org/TR/css-color-3/) `Color` from a string.
-    ///
-    /// # Errors
-    ///
-    ///  - Returns error if a color has an invalid format.
-    ///  - Returns error if `<color>` is followed by `<icccolor>`. It's not supported.
-    ///
-    /// # Notes
-    ///
-    ///  - Any non-`hexdigit` bytes will be treated as `0`.
-    ///  - The [SVG 1.1 spec] has an error.
-    ///    There should be a `number`, not an `integer` for percent values ([details]).
-    ///  - It also supports 4 digits and 8 digits hex notation from the
-    ///    [CSS Color Module Level 4][css-color-4-hex].
-    ///
-    /// [SVG 1.1 spec]: https://www.w3.org/TR/SVG11/types.html#DataTypeColor
-    /// [details]: https://lists.w3.org/Archives/Public/www-svg/2014Jan/0109.html
-    /// [css-color-4-hex]: https://www.w3.org/TR/css-color-4/#hex-notation
     fn from_str(text: &str) -> Result<Self, Error> {
-        let mut s = Stream::from(text);
-        let color = s.parse_color()?;
-
-        // Check that we are at the end of the stream. Otherwise color can be followed by icccolor,
-        // which is not supported.
-        s.skip_spaces();
-        if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
-        }
-
-        Ok(color)
+        Stream::parse_all(text, Stream::parse_color)
     }
 }
 
@@ -139,181 +82,127 @@ impl Stream<'_> {
 
     /// Parses a color.
     pub fn parse_color(&mut self) -> Result<Color, Error> {
-        self.skip_spaces();
-
-        let mut color = Color::black();
-
-        if self.curr_byte()? == b'#' {
-            // See https://www.w3.org/TR/css-color-4/#hex-notation
-            self.advance(1);
-            let color_str = self.consume_bytes(|_, c| c.is_hex_digit()).as_bytes();
-            // get color data len until first space or stream end
-            match color_str.len() {
-                6 => {
-                    // #rrggbb
-                    color.red = hex_pair(color_str[0], color_str[1]);
-                    color.green = hex_pair(color_str[2], color_str[3]);
-                    color.blue = hex_pair(color_str[4], color_str[5]);
-                }
-                8 => {
-                    // #rrggbbaa
-                    color.red = hex_pair(color_str[0], color_str[1]);
-                    color.green = hex_pair(color_str[2], color_str[3]);
-                    color.blue = hex_pair(color_str[4], color_str[5]);
-                    color.alpha = hex_pair(color_str[6], color_str[7]);
-                }
-                3 => {
-                    // #rgb
-                    color.red = short_hex(color_str[0]);
-                    color.green = short_hex(color_str[1]);
-                    color.blue = short_hex(color_str[2]);
-                }
-                4 => {
-                    // #rgba
-                    color.red = short_hex(color_str[0]);
-                    color.green = short_hex(color_str[1]);
-                    color.blue = short_hex(color_str[2]);
-                    color.alpha = short_hex(color_str[3]);
-                }
-                _ => {
-                    return Err(Error::InvalidValue);
-                }
-            }
-        } else {
-            // TODO: remove allocation
-            let name = self.consume_ascii_ident().to_ascii_lowercase();
-            if name == "rgb" || name == "rgba" {
-                self.consume_byte(b'(')?;
-
-                let mut is_percent = false;
-                let value = self.parse_number()?;
-                if self.starts_with(b"%") {
-                    self.advance(1);
-                    is_percent = true;
-                }
-                self.skip_spaces();
-                self.parse_list_separator();
-
-                if is_percent {
-                    // The division and multiply are explicitly not collapsed, to ensure the red
-                    // component has the same rounding behavior as the green and blue components.
-                    color.red = ((value / 100.0) * 255.0).round() as u8;
-                    color.green = (self.parse_list_number_or_percent()? * 255.0).round() as u8;
-                    color.blue = (self.parse_list_number_or_percent()? * 255.0).round() as u8;
-                } else {
-                    color.red = value.round() as u8;
-                    color.green = self.parse_list_number()?.round() as u8;
-                    color.blue = self.parse_list_number()?.round() as u8;
-                }
-
-                self.skip_spaces();
-                if !self.starts_with(b")") {
-                    if self.is_curr_byte_eq(b'/') {
-                        self.advance(1);
-                        self.skip_spaces();
-                    }
-                    color.alpha = (self.parse_list_number_or_percent()? * 255.0).round() as u8;
-                }
-
-                self.skip_spaces();
-                self.consume_byte(b')')?;
-            } else if name == "hsl" || name == "hsla" {
-                self.consume_byte(b'(')?;
-
-                let mut hue = self.parse_list_angle()?.to_degrees();
-                hue = ((hue % 360.0) + 360.0) % 360.0;
-
-                let saturation = f64_bound(0.0, self.parse_list_number_or_percent()?, 1.0);
-                let lightness = f64_bound(0.0, self.parse_list_number_or_percent()?, 1.0);
-
-                color = hsl_to_rgb(hue as f32 / 60.0, saturation as f32, lightness as f32);
-
-                self.skip_spaces();
-                if !self.starts_with(b")") {
-                    if self.is_curr_byte_eq(b'/') {
-                        self.advance(1);
-                        self.skip_spaces();
-                    }
-                    color.alpha = (self.parse_list_number_or_percent()? * 255.0).round() as u8;
-                }
-
-                self.skip_spaces();
-                self.consume_byte(b')')?;
-            } else if name == "hwb" {
-                self.consume_byte(b'(')?;
-
-                let mut hue = self.parse_angle()?.to_degrees();
-                hue = ((hue % 360.0) + 360.0) % 360.0;
-
-                let white = f64_bound(0.0, self.parse_hwb_component()?, 1.0);
-                let black = f64_bound(0.0, self.parse_hwb_component()?, 1.0);
-
-                color = hwb_to_rgb(hue as f32 / 60.0, white as f32, black as f32);
-
-                self.skip_spaces();
-                if self.is_curr_byte_eq(b'/') {
-                    self.advance(1);
-                    color.alpha = (self.parse_number_or_percent()? * 255.0).round() as u8;
-                }
-
-                self.skip_spaces();
-                self.consume_byte(b')')?;
-            } else {
-                match colors::from_str(&name) {
-                    Some(c) => {
-                        color = c;
-                    }
-                    None => {
-                        return Err(Error::InvalidValue);
-                    }
-                }
-            }
+        if self.eat("#") {
+            return self.parse_hex_color();
         }
 
+        let name = self.consume_ascii_ident().to_ascii_lowercase();
+
+        if name == "transparent" {
+            return Ok(Color::new_rgba(0, 0, 0, 0));
+        }
+
+        if !self.eat("(") {
+            return colors::from_name(&name).ok_or(Error::InvalidValue);
+        }
+
+        let mut color = match name.as_str() {
+            "rgb" | "rgba" => self.parse_rgb()?,
+            "hsl" | "hsla" => self.parse_hsl()?,
+            "hwb" => self.parse_hwb()?,
+            _ => return Err(Error::InvalidValue),
+        };
+
+        self.skip_spaces();
+
+        // Only `hwb()` requires the slash, because it has no syntax with commas.
+        if self.eat("/") || (name != "hwb" && self.peek() != Some(b')')) {
+            color.alpha = (self.parse_number_or_percent()? * 255.0).round() as u8;
+            self.skip_spaces();
+        }
+
+        self.expect(")")?;
         Ok(color)
     }
 
-    fn parse_hwb_component(&mut self) -> Result<f64, Error> {
-        let n = self.parse_number()?;
-        if self.starts_with(b"%") {
-            self.advance(1);
+    /// <https://www.w3.org/TR/css-color-4/#hex-notation>
+    fn parse_hex_color(&mut self) -> Result<Color, Error> {
+        let hex = self.take_while(|c| c.is_ascii_hexdigit()).as_bytes();
+        let digit = |i: usize| (hex[i] as char).to_digit(16).unwrap() as u8;
+        let short = |i: usize| digit(i) * 17;
+        let long = |i: usize| digit(2 * i) * 16 + digit(2 * i + 1);
+
+        match hex.len() {
+            3 => Ok(Color::new_rgb(short(0), short(1), short(2))),
+            4 => Ok(Color::new_rgba(short(0), short(1), short(2), short(3))),
+            6 => Ok(Color::new_rgb(long(0), long(1), long(2))),
+            8 => Ok(Color::new_rgba(long(0), long(1), long(2), long(3))),
+            _ => Err(Error::InvalidValue),
         }
-        Ok(n / 100.0)
     }
-}
 
-#[inline]
-fn from_hex(c: u8) -> u8 {
-    match c {
-        b'0'..=b'9' => c - b'0',
-        b'a'..=b'f' => c - b'a' + 10,
-        b'A'..=b'F' => c - b'A' + 10,
-        _ => b'0',
+    fn parse_rgb(&mut self) -> Result<Color, Error> {
+        let mut rgb = [0; 3];
+        let mut percentages = 0;
+        let mut commas = 0;
+
+        for component in &mut rgb {
+            let mut value = self.parse_number()?;
+
+            if self.eat("%") {
+                value = value / 100.0 * 255.0;
+                percentages += 1;
+            }
+
+            *component = value.round() as u8;
+            self.skip_spaces();
+
+            if self.eat(",") {
+                commas += 1;
+            }
+        }
+
+        // Only the syntax without commas allows mixing numbers and percentages.
+        if commas > 0 && !matches!(percentages, 0 | 3) {
+            return Err(Error::InvalidValue);
+        }
+
+        let [red, green, blue] = rgb;
+        Ok(Color::new_rgb(red, green, blue))
     }
-}
 
-#[inline]
-fn short_hex(c: u8) -> u8 {
-    let h = from_hex(c);
-    (h << 4) | h
-}
+    fn parse_hsl(&mut self) -> Result<Color, Error> {
+        let hue = self.parse_hue()?;
+        self.skip_separator();
+        let saturation = self.parse_number_or_percent()?.clamp(0.0, 1.0) as f32;
+        self.skip_separator();
+        let lightness = self.parse_number_or_percent()?.clamp(0.0, 1.0) as f32;
+        self.skip_separator();
 
-#[inline]
-fn hex_pair(c1: u8, c2: u8) -> u8 {
-    let h1 = from_hex(c1);
-    let h2 = from_hex(c2);
-    (h1 << 4) | h2
-}
+        Ok(Color::new_rgb_f32(hsl_to_rgb(hue, saturation, lightness)))
+    }
 
-// `hue` is in a 0..6 range, while `saturation` and `lightness` are in a 0..1 range.
-fn hsl_to_rgb(hue: f32, saturation: f32, lightness: f32) -> Color {
-    let (red, green, blue) = hsl_to_rgb_f32(hue, saturation, lightness);
-    Color::new_rgb_f32(red, green, blue)
+    /// <https://www.w3.org/TR/css-color-4/#hwb-to-rgb>
+    fn parse_hwb(&mut self) -> Result<Color, Error> {
+        let hue = self.parse_hue()?;
+        let white = self.parse_hwb_component()?;
+        let black = self.parse_hwb_component()?;
+
+        if white + black >= 1.0 {
+            return Ok(Color::new_rgb_f32([white / (white + black); 3]));
+        }
+
+        let factor = 1.0 - white - black;
+        let rgb = hsl_to_rgb(hue, 1.0, 0.5).map(|c| c * factor + white);
+        Ok(Color::new_rgb_f32(rgb))
+    }
+
+    /// Parses an angle and maps it to the range 0..6.
+    fn parse_hue(&mut self) -> Result<f32, Error> {
+        let degrees = self.parse_angle()?.to_degrees();
+        Ok(((degrees % 360.0 + 360.0) % 360.0) as f32 / 60.0)
+    }
+
+    fn parse_hwb_component(&mut self) -> Result<f32, Error> {
+        let n = self.parse_number()?;
+        self.eat("%");
+        Ok((n / 100.0).clamp(0.0, 1.0) as f32)
+    }
 }
 
 // `hue` is in a 0..6 range, while `saturation` and `lightness` are in a 0..1 range.
 // Based on https://www.w3.org/TR/css-color-3/#hsl-color
-fn hsl_to_rgb_f32(hue: f32, saturation: f32, lightness: f32) -> (f32, f32, f32) {
+fn hsl_to_rgb(hue: f32, saturation: f32, lightness: f32) -> [f32; 3] {
     let t2 = if lightness <= 0.5 {
         lightness * (saturation + 1.0)
     } else {
@@ -321,59 +210,20 @@ fn hsl_to_rgb_f32(hue: f32, saturation: f32, lightness: f32) -> (f32, f32, f32) 
     };
 
     let t1 = lightness * 2.0 - t2;
-    let red = hue_to_rgb(t1, t2, hue + 2.0);
-    let green = hue_to_rgb(t1, t2, hue);
-    let blue = hue_to_rgb(t1, t2, hue - 2.0);
-    (red, green, blue)
-}
 
-fn hue_to_rgb(t1: f32, t2: f32, mut hue: f32) -> f32 {
-    if hue < 0.0 {
-        hue += 6.0;
-    }
-    if hue >= 6.0 {
-        hue -= 6.0;
-    }
-
-    if hue < 1.0 {
-        (t2 - t1) * hue + t1
-    } else if hue < 3.0 {
-        t2
-    } else if hue < 4.0 {
-        (t2 - t1) * (4.0 - hue) + t1
-    } else {
-        t1
-    }
-}
-
-// `hue` is in a 0..6 range, while `white` and `black` are in a 0..1 range.
-// Based on https://www.w3.org/TR/css-color-4/#hwb-to-rgb
-fn hwb_to_rgb(hue: f32, white: f32, black: f32) -> Color {
-    if white + black >= 1.0 {
-        let gray = white / (white + black);
-        Color::new_rgb_f32(gray, gray, gray)
-    } else {
-        let factor = 1.0 - white - black;
-        let (mut red, mut green, mut blue) = hsl_to_rgb_f32(hue, 1.0, 0.5);
-        red = red * factor + white;
-        green = green * factor + white;
-        blue = blue * factor + white;
-        Color::new_rgb_f32(red, green, blue)
-    }
-}
-
-#[inline]
-fn f64_bound(min: f64, val: f64, max: f64) -> f64 {
-    debug_assert!(val.is_finite());
-    val.clamp(min, max)
+    [hue + 2.0, hue, hue + 4.0].map(|hue| match hue % 6.0 {
+        hue if hue < 1.0 => (t2 - t1) * hue + t1,
+        hue if hue < 3.0 => t2,
+        hue if hue < 4.0 => (t2 - t1) * (4.0 - hue) + t1,
+        _ => t1,
+    })
 }
 
 #[rustfmt::skip]
 #[cfg(test)]
 mod tests {
-    use alloc::string::ToString;
     use core::str::FromStr;
-    use crate::Color;
+    use crate::{Color, Error};
 
     macro_rules! test {
         ($name:ident, $text:expr, $color:expr) => {
@@ -448,6 +298,12 @@ mod tests {
         rgb_percentage_overflow,
         "rgb(140%, -10%, 130%)",
         Color::new_rgb(255, 0, 255)
+    );
+
+    test!(
+        rgb_mixed_percentages_and_numbers,
+        "rgb(50% 50 20%)",
+        Color::new_rgb(128, 50, 51)
     );
 
     test!(
@@ -541,24 +397,6 @@ mod tests {
     );
 
     test!(
-        rgba_with_percent_alpha,
-        "rgba(10, 20, 30, 5%)",
-        Color::new_rgba(10, 20, 30, 13)
-    );
-
-    test!(
-        rgb_with_percent_alpha,
-        "rgb(10 20 30 / 50%)",
-        Color::new_rgba(10, 20, 30, 128)
-    );
-
-    test!(
-        rgb_percent_alpha_clamped,
-        "rgb(100% 0% 0% / 150%)",
-        Color::new_rgb(255, 0, 0)
-    );
-
-    test!(
         rgba_half,
         "rgba(10, 20, 30, 0.5)",
         Color::new_rgba(10, 20, 30, 128)
@@ -574,6 +412,24 @@ mod tests {
         rgba_half_slash,
         "rgba(10 20 30 / 0.5)",
         Color::new_rgba(10, 20, 30, 128)
+    );
+
+    test!(
+        rgba_with_percent_alpha,
+        "rgba(10, 20, 30, 5%)",
+        Color::new_rgba(10, 20, 30, 13)
+    );
+
+    test!(
+        rgb_with_percent_alpha,
+        "rgb(10 20 30 / 50%)",
+        Color::new_rgba(10, 20, 30, 128)
+    );
+
+    test!(
+        rgb_percent_alpha_clamped,
+        "rgb(100% 0% 0% / 150%)",
+        Color::new_rgb(255, 0, 0)
     );
 
     test!(
@@ -747,7 +603,7 @@ mod tests {
         ($name:ident, $text:expr, $err:expr) => {
             #[test]
             fn $name() {
-                assert_eq!(Color::from_str($text).unwrap_err().to_string(), $err);
+                assert_eq!(Color::from_str($text).unwrap_err(), $err);
             }
         };
     }
@@ -755,42 +611,48 @@ mod tests {
     test_err!(
         not_a_color_1,
         "text",
-        "invalid value"
+        Error::InvalidValue
     );
 
     test_err!(
         icc_color_not_supported_1,
         "#CD853F icc-color(acmecmyk, 0.11, 0.48, 0.83, 0.00)",
-        "unexpected data at position 9"
+        Error::UnexpectedData(8)
     );
 
     test_err!(
         icc_color_not_supported_2,
         "red icc-color(acmecmyk, 0.11, 0.48, 0.83, 0.00)",
-        "unexpected data at position 5"
+        Error::UnexpectedData(4)
     );
 
     test_err!(
         invalid_input_1,
         "rgb(-0\x0d",
-        "unexpected end of stream"
+        Error::InvalidNumber(7)
     );
 
     test_err!(
         invalid_input_2,
         "#9ߞpx! ;",
-        "invalid value"
+        Error::InvalidValue
+    );
+
+    test_err!(
+        rgb_mixed_percentages_and_numbers_with_commas,
+        "rgb(50%, 50, 20%)",
+        Error::InvalidValue
     );
 
     test_err!(
         rgb_mixed_units,
         "rgb(140%, -10mm, 130pt)",
-        "invalid number at position 14"
+        Error::InvalidNumber(13)
     );
 
     test_err!(
         hwb_with_commas,
         "hwb(150, 20%, 10%)",
-        "invalid number at position 8"
+        Error::InvalidNumber(7)
     );
 }
