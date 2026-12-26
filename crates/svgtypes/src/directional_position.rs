@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use crate::{Error, Length, LengthUnit, Stream};
-use alloc::string::ToString;
-use alloc::vec;
 
 /// List of all SVG directional positions.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -53,14 +51,7 @@ impl core::str::FromStr for DirectionalPosition {
 
     #[inline]
     fn from_str(text: &str) -> Result<Self, Error> {
-        let mut s = Stream::from(text);
-        let dir_pos = s.parse_directional_position()?;
-
-        if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
-        }
-
-        Ok(dir_pos)
+        Stream::parse_all(text, Stream::parse_directional_position)
     }
 }
 
@@ -69,34 +60,19 @@ impl Stream<'_> {
     pub fn parse_directional_position(&mut self) -> Result<DirectionalPosition, Error> {
         self.skip_spaces();
 
-        if self.starts_with(b"left") {
-            self.advance(4);
-            Ok(DirectionalPosition::Left)
-        } else if self.starts_with(b"right") {
-            self.advance(5);
-            Ok(DirectionalPosition::Right)
-        } else if self.starts_with(b"top") {
-            self.advance(3);
-            Ok(DirectionalPosition::Top)
-        } else if self.starts_with(b"bottom") {
-            self.advance(6);
-            Ok(DirectionalPosition::Bottom)
-        } else if self.starts_with(b"center") {
-            self.advance(6);
-            Ok(DirectionalPosition::Center)
-        } else {
-            Err(Error::InvalidString(
-                vec![
-                    self.slice_tail().to_string(),
-                    "left".to_string(),
-                    "right".to_string(),
-                    "top".to_string(),
-                    "bottom".to_string(),
-                    "center".to_string(),
-                ],
-                self.calc_char_pos(),
-            ))
-        }
+        const POSITIONS: [(&str, DirectionalPosition); 5] = [
+            ("left", DirectionalPosition::Left),
+            ("right", DirectionalPosition::Right),
+            ("top", DirectionalPosition::Top),
+            ("bottom", DirectionalPosition::Bottom),
+            ("center", DirectionalPosition::Center),
+        ];
+
+        POSITIONS
+            .iter()
+            .find(|(name, _)| self.eat(name))
+            .map(|(_, position)| *position)
+            .ok_or(Error::InvalidValue)
     }
 }
 
@@ -120,6 +96,7 @@ mod tests {
     test_p!(parse_3,  "center", DirectionalPosition::Center);
     test_p!(parse_4,  "top", DirectionalPosition::Top);
     test_p!(parse_5,  "bottom", DirectionalPosition::Bottom);
+    test_p!(trailing_space,  "bottom ", DirectionalPosition::Bottom);
 
     #[test]
     fn parse_6() {
@@ -142,7 +119,6 @@ mod tests {
     #[test]
     fn err_1() {
         let mut s = Stream::from("something");
-        assert_eq!(s.parse_directional_position().unwrap_err().to_string(),
-                   "expected 'left', 'right', 'top', 'bottom', 'center' not 'something' at position 1");
+        assert_eq!(s.parse_directional_position().unwrap_err(), Error::InvalidValue);
     }
 }

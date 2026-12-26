@@ -1,8 +1,6 @@
 // Copyright 2021 the SVG Types Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use core::f64;
-
 use crate::{Error, Stream};
 
 #[cfg(not(feature = "std"))]
@@ -147,7 +145,7 @@ impl TransformListParser<'_> {
         let start = s.pos();
         let name = s.consume_ascii_ident();
         s.skip_spaces();
-        s.consume_byte(b'(')?;
+        s.expect("(")?;
 
         let t = match name.as_bytes() {
             b"matrix" => TransformListToken::Matrix {
@@ -162,7 +160,7 @@ impl TransformListParser<'_> {
                 let x = s.parse_list_number()?;
                 s.skip_spaces();
 
-                let y = if s.is_curr_byte_eq(b')') {
+                let y = if s.peek() == Some(b')') {
                     // 'If <ty> is not provided, it is assumed to be zero.'
                     0.0
                 } else {
@@ -175,7 +173,7 @@ impl TransformListParser<'_> {
                 let x = s.parse_list_number()?;
                 s.skip_spaces();
 
-                let y = if s.is_curr_byte_eq(b')') {
+                let y = if s.peek() == Some(b')') {
                     // 'If <sy> is not provided, it is assumed to be equal to <sx>.'
                     x
                 } else {
@@ -188,7 +186,7 @@ impl TransformListParser<'_> {
                 let a = s.parse_list_number()?;
                 s.skip_spaces();
 
-                if !s.is_curr_byte_eq(b')') {
+                if s.peek() != Some(b')') {
                     // 'If optional parameters <cx> and <cy> are supplied, the rotate is about the
                     // point (cx, cy). The operation represents the equivalent of the following
                     // specification:
@@ -210,17 +208,13 @@ impl TransformListParser<'_> {
                 angle: s.parse_list_number()?,
             },
             _ => {
-                return Err(Error::UnexpectedData(s.calc_char_pos_at(start)));
+                return Err(Error::UnexpectedData(start));
             }
         };
 
         s.skip_spaces();
-        s.consume_byte(b')')?;
-        s.skip_spaces();
-
-        if s.is_curr_byte_eq(b',') {
-            s.advance(1);
-        }
+        s.expect(")")?;
+        s.skip_separator();
 
         Ok(t)
     }
@@ -284,7 +278,6 @@ fn multiply(ts1: &Transform, ts2: &Transform) -> Transform {
 mod tests {
     use super::*;
     use alloc::format;
-    use alloc::string::ToString;
     use core::str::FromStr;
 
     macro_rules! test {
@@ -348,22 +341,21 @@ mod tests {
             #[test]
             fn $name() {
                 let ts = Transform::from_str($text);
-                assert_eq!(ts.unwrap_err().to_string(), $result);
+                assert_eq!(ts.unwrap_err(), $result);
             }
         )
     }
 
-    test_err!(parse_err_1, "text", "unexpected end of stream");
+    test_err!(parse_err_1, "text", Error::UnexpectedEnd);
 
     #[test]
     fn parse_err_2() {
         let mut ts = TransformListParser::from("scale(2) text");
         let _ = ts.next().unwrap();
-        assert_eq!(ts.next().unwrap().unwrap_err().to_string(),
-                   "unexpected end of stream");
+        assert_eq!(ts.next().unwrap().unwrap_err(), Error::UnexpectedEnd);
     }
 
-    test_err!(parse_err_3, "???G", "expected '(' not '?' at position 1");
+    test_err!(parse_err_3, "???G", Error::UnexpectedData(0));
 
     #[test]
     fn parse_err_4() {
@@ -377,7 +369,7 @@ mod tests {
         assert!(ts.next().unwrap().is_err());
     }
 
-    test_err!(parse_err_6, "rect()", "unexpected data at position 1");
+    test_err!(parse_err_6, "rect()", Error::UnexpectedData(0));
 
-    test_err!(parse_err_7, "scale(2) rect()", "unexpected data at position 10");
+    test_err!(parse_err_7, "scale(2) rect()", Error::UnexpectedData(9));
 }

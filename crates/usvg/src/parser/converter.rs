@@ -38,6 +38,8 @@ pub struct State<'a> {
 pub struct Cache<'a> {
     #[cfg(feature = "text")]
     pub(crate) fonts: crate::text::cache::FontCache,
+    #[cfg(feature = "text")]
+    pub(crate) shaping: crate::text::layout::ShapingContext,
 
     pub clip_paths: HashMap<String, Arc<ClipPath>>,
     pub masks: HashMap<String, Arc<Mask>>,
@@ -63,6 +65,8 @@ impl<'a> Cache<'a> {
         Self {
             #[cfg(feature = "text")]
             fonts: crate::text::cache::FontCache::default(),
+            #[cfg(feature = "text")]
+            shaping: crate::text::layout::ShapingContext::default(),
 
             clip_paths: HashMap::new(),
             masks: HashMap::new(),

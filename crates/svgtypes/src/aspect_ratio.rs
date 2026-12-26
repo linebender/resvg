@@ -5,7 +5,7 @@ use crate::{Error, Stream};
 
 /// Representation of the `align` value of the [`preserveAspectRatio`] attribute.
 ///
-/// [`preserveAspectRatio`]: https://www.w3.org/TR/SVG11/coords.html#PreserveAspectRatioAttribute
+/// [`preserveAspectRatio`]: https://www.w3.org/TR/SVG2/coords.html#PreserveAspectRatioAttribute
 #[allow(missing_docs)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Align {
@@ -23,15 +23,9 @@ pub enum Align {
 
 /// Representation of the [`preserveAspectRatio`] attribute.
 ///
-/// SVG 2 removed the `defer` keyword, but we still support it.
-///
-/// [`preserveAspectRatio`]: https://www.w3.org/TR/SVG11/coords.html#PreserveAspectRatioAttribute
+/// [`preserveAspectRatio`]: https://www.w3.org/TR/SVG2/coords.html#PreserveAspectRatioAttribute
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct AspectRatio {
-    /// `<defer>` value.
-    ///
-    /// Set to `true` when `defer` value is present.
-    pub defer: bool,
     /// `<align>` value.
     pub align: Align,
     /// `<meetOrSlice>` value.
@@ -45,51 +39,31 @@ impl core::str::FromStr for AspectRatio {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self, Error> {
-        let mut s = Stream::from(text);
-
-        s.skip_spaces();
-
-        let defer = s.starts_with(b"defer");
-        if defer {
-            s.advance(5);
-            s.consume_byte(b' ')?;
-            s.skip_spaces();
-        }
-
-        let start = s.pos();
-        let align = s.consume_ascii_ident();
-        let align = match align {
-            "none" => Align::None,
-            "xMinYMin" => Align::XMinYMin,
-            "xMidYMin" => Align::XMidYMin,
-            "xMaxYMin" => Align::XMaxYMin,
-            "xMinYMid" => Align::XMinYMid,
-            "xMidYMid" => Align::XMidYMid,
-            "xMaxYMid" => Align::XMaxYMid,
-            "xMinYMax" => Align::XMinYMax,
-            "xMidYMax" => Align::XMidYMax,
-            "xMaxYMax" => Align::XMaxYMax,
-            _ => return Err(Error::UnexpectedData(s.calc_char_pos_at(start))),
-        };
-
-        s.skip_spaces();
-
-        let mut slice = false;
-        if !s.at_end() {
+        Stream::parse_all(text, |s| {
             let start = s.pos();
-            let v = s.consume_ascii_ident();
-            match v {
-                "meet" => {}
-                "slice" => slice = true,
-                "" => {}
-                _ => return Err(Error::UnexpectedData(s.calc_char_pos_at(start))),
+            let align = match s.consume_ascii_ident() {
+                "none" => Align::None,
+                "xMinYMin" => Align::XMinYMin,
+                "xMidYMin" => Align::XMidYMin,
+                "xMaxYMin" => Align::XMaxYMin,
+                "xMinYMid" => Align::XMinYMid,
+                "xMidYMid" => Align::XMidYMid,
+                "xMaxYMid" => Align::XMaxYMid,
+                "xMinYMax" => Align::XMinYMax,
+                "xMidYMax" => Align::XMidYMax,
+                "xMaxYMax" => Align::XMaxYMax,
+                _ => return Err(Error::UnexpectedData(start)),
             };
-        }
 
-        Ok(Self {
-            defer,
-            align,
-            slice,
+            s.skip_spaces();
+            let start = s.pos();
+            let slice = match s.consume_ascii_ident() {
+                "" | "meet" => false,
+                "slice" => true,
+                _ => return Err(Error::UnexpectedData(start)),
+            };
+
+            Ok(Self { align, slice })
         })
     }
 }
@@ -98,7 +72,6 @@ impl Default for AspectRatio {
     #[inline]
     fn default() -> Self {
         Self {
-            defer: false,
             align: Align::XMidYMid,
             slice: false,
         }
@@ -122,32 +95,28 @@ mod tests {
     }
 
     test!(parse_1, "none", AspectRatio {
-        defer: false,
         align: Align::None,
         slice: false,
     });
 
-    test!(parse_2, "defer none", AspectRatio {
-        defer: true,
-        align: Align::None,
-        slice: false,
-    });
-
-    test!(parse_3, "xMinYMid", AspectRatio {
-        defer: false,
+    test!(parse_2, "xMinYMid", AspectRatio {
         align: Align::XMinYMid,
         slice: false,
     });
 
-    test!(parse_4, "xMinYMid slice", AspectRatio {
-        defer: false,
+    test!(parse_3, "xMinYMid slice", AspectRatio {
         align: Align::XMinYMid,
         slice: true,
     });
 
-    test!(parse_5, "xMinYMid meet", AspectRatio {
-        defer: false,
+    test!(parse_4, "xMinYMid meet", AspectRatio {
         align: Align::XMinYMid,
         slice: false,
     });
+
+    #[test]
+    fn trailing_data() {
+        assert_eq!(AspectRatio::from_str("xMinYMid slice foo"), Err(Error::UnexpectedData(15)));
+        assert_eq!(AspectRatio::from_str("xMinYMid , slice"), Err(Error::UnexpectedData(9)));
+    }
 }
