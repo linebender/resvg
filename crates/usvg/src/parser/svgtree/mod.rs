@@ -921,17 +921,10 @@ impl<'a, 'input: 'a> FromValue<'a, 'input> for svgtypes::Length {
     }
 }
 
-// TODO: to svgtypes?
 impl<'a, 'input: 'a> FromValue<'a, 'input> for Opacity {
     fn parse(_: SvgNode, _: AId, value: &str) -> Option<Self> {
-        let length = svgtypes::Length::from_str(value).ok()?;
-        if length.unit == svgtypes::LengthUnit::Percent {
-            Some(Opacity::new_clamped(length.number as f32 / 100.0))
-        } else if length.unit == svgtypes::LengthUnit::None {
-            Some(Opacity::new_clamped(length.number as f32))
-        } else {
-            None
-        }
+        let opacity = svgtypes::parse_number_or_percent(value).ok()?;
+        Some(Opacity::new_clamped(opacity as f32))
     }
 }
 

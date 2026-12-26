@@ -17,6 +17,11 @@ impl core::str::FromStr for Number {
     }
 }
 
+/// Parses a number or a percentage, with `100%` being 1.
+pub fn parse_number_or_percent(text: &str) -> Result<f64, Error> {
+    Stream::parse_all(text, Stream::parse_number_or_percent)
+}
+
 impl Stream<'_> {
     /// Parses number from the stream.
     ///
@@ -122,7 +127,7 @@ impl Iterator for NumberListParser<'_> {
 #[rustfmt::skip]
 #[cfg(test)]
 mod tests {
-    use crate::{Error, Stream};
+    use super::*;
 
     macro_rules! test_p {
         ($name:ident, $text:expr, $result:expr) => (
@@ -160,6 +165,13 @@ mod tests {
     test_p!(parse_24, "1e", 1.0);
     test_p!(parse_25, "1e+", 1.0);
     test_p!(parse_26, "1Em", 1.0);
+
+    #[test]
+    fn number_or_percent() {
+        assert_eq!(parse_number_or_percent("0.5"), Ok(0.5));
+        assert_eq!(parse_number_or_percent(" 50% "), Ok(0.5));
+        assert_eq!(parse_number_or_percent("50px"), Err(Error::UnexpectedData(2)));
+    }
 
     macro_rules! test_p_err {
         ($name:ident, $text:expr) => (
