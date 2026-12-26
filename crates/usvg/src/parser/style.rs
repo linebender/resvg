@@ -112,10 +112,9 @@ pub(crate) fn resolve_stroke(
 
     let width = node.resolve_valid_length(AId::StrokeWidth, state, 1.0)?;
 
-    // Must be bigger than 1.
-    let miterlimit = node.find_attribute(AId::StrokeMiterlimit).unwrap_or(4.0);
-    let miterlimit = if miterlimit < 1.0 { 1.0 } else { miterlimit };
-    let miterlimit = StrokeMiterlimit::new(miterlimit);
+    // Must be at least 1 and finite, since huge values overflow `f32` to infinity.
+    let miterlimit: f32 = node.find_attribute(AId::StrokeMiterlimit).unwrap_or(4.0);
+    let miterlimit = StrokeMiterlimit::new(miterlimit.clamp(1.0, f32::MAX));
 
     let stroke_opacity = node
         .find_attribute::<Opacity>(AId::StrokeOpacity)

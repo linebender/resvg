@@ -17,6 +17,20 @@ fn gradient_stop_offset_overflowing_f32() {
 }
 
 #[test]
+fn stroke_miterlimit_overflowing_f32() {
+    // `33e38` overflows f32 to infinity; parsing must not panic.
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>\
+        <path id='path1' d='M 1 9 L 5 1 L 9 9' stroke='black' stroke-miterlimit='33e38'/>\
+    </svg>";
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+    let usvg::Node::Path(path) = tree.node_by_id("path1").unwrap() else {
+        unreachable!()
+    };
+    assert_eq!(path.stroke().unwrap().miterlimit().get(), f32::MAX);
+}
+
+#[test]
 fn clippath_with_invalid_child() {
     let svg = "
     <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'>
