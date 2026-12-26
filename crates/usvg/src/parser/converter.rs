@@ -300,13 +300,7 @@ pub(crate) fn convert_doc(
         aspect: svg.attribute(AId::PreserveAspectRatio).unwrap_or_default(),
     };
 
-    let background_color = svg
-        .attribute::<&str>(AId::BackgroundColor)
-        .and_then(|s| svgtypes::Paint::from_str(s).ok())
-        .and_then(|paint| match paint {
-            svgtypes::Paint::Color(c) => Some(c),
-            _ => None,
-        });
+    let background_color = svg.attribute(AId::BackgroundColor);
 
     let mut tree = Tree {
         size,

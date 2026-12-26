@@ -405,6 +405,12 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
         }
     }
 
+    /// Returns the value of the `color` property.
+    pub fn current_color(&self) -> svgtypes::Color {
+        self.find_attribute(AId::Color)
+            .unwrap_or_else(svgtypes::Color::black)
+    }
+
     /// Returns node's text data.
     ///
     /// For text nodes returns its content. For elements returns the first child node text.
@@ -1006,14 +1012,12 @@ impl<'a, 'input: 'a> FromValue<'a, 'input> for svgtypes::Color {
         }
 
         // In `color`, `currentColor` resolves to the inherited value.
-        let color = if aid == AId::Color {
-            node.parent_element()
-                .and_then(|parent| parent.find_attribute(AId::Color))
-        } else {
-            node.find_attribute(AId::Color)
-        };
+        if aid == AId::Color {
+            let parent = node.parent_element();
+            return Some(parent.map_or_else(Self::black, |p| p.current_color()));
+        }
 
-        Some(color.unwrap_or_else(Self::black))
+        Some(node.current_color())
     }
 }
 
