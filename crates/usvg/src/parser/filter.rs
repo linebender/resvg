@@ -52,9 +52,9 @@ pub(crate) fn convert(
     for func in svgtypes::FilterValueListParser::from(value) {
         let func = match func {
             Ok(v) => v,
-            Err(e) => {
+            Err(_) => {
                 // Skip the whole attribute list on error.
-                log::warn!("Failed to parse a filter value cause {}. Skipping.", e);
+                log::warn!("Failed to parse {} value: '{}'.", AId::Filter, value);
                 return Ok(Vec::new());
             }
         };
@@ -104,14 +104,6 @@ pub(crate) fn convert(
             }
         };
 
-        let Some(object_bbox) = object_bbox else {
-            log::warn!(
-                "Filter '{}' has an invalid region. Skipped.",
-                node.element_id()
-            );
-            continue;
-        };
-
         // Filter functions, unlike `filter` elements, do not have a filter region.
         // Instead of the one `from_functions` derives from the content, we currently use a fairly
         // large one. This is far from ideal, but good for now.
@@ -122,7 +114,17 @@ pub(crate) fn convert(
             }
             _ => NonZeroRect::from_xywh(-0.1, -0.1, 1.2, 1.2).unwrap(),
         };
-        let padded_region = padding.bbox_transform(object_bbox);
+        let Some((object_bbox, padded_region)) = object_bbox.and_then(|bbox| {
+            padding
+                .transform(Transform::from_bbox(bbox))
+                .map(|region| (bbox, region))
+        }) else {
+            log::warn!(
+                "Filter '{}' has an invalid region. Skipped.",
+                node.element_id()
+            );
+            continue;
+        };
         let mut filter = filtra_types::Filter::from_functions(
             std::slice::from_ref(&function),
             convert_rect(object_bbox),
@@ -218,7 +220,9 @@ fn convert_url(
 
     if units == Units::ObjectBoundingBox {
         if let Some(object_bbox) = object_bbox {
-            rect = rect.bbox_transform(object_bbox);
+            rect = rect
+                .transform(Transform::from_bbox(object_bbox))
+                .ok_or(())?;
         } else {
             log::warn!("Filters on zero-sized shapes are not allowed.");
             return Err(());

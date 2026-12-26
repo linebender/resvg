@@ -3,7 +3,7 @@
 
 use core::str::FromStr;
 
-use crate::{ByteExt, Error, Stream};
+use crate::{Error, Stream};
 
 /// An [SVG number](https://www.w3.org/TR/SVG2/types.html#InterfaceSVGNumber).
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -13,14 +13,7 @@ impl core::str::FromStr for Number {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let mut s = Stream::from(text);
-        let n = s.parse_number()?;
-        s.skip_spaces();
-        if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
-        }
-
-        Ok(Self(n))
+        Stream::parse_all(text, Stream::parse_number).map(Self)
     }
 }
 
@@ -36,86 +29,50 @@ impl Stream<'_> {
     ///
     /// Returns only `InvalidNumber`.
     pub fn parse_number(&mut self) -> Result<f64, Error> {
-        // Strip off leading whitespaces.
         self.skip_spaces();
 
         let start = self.pos();
+        self.skip_sign();
+        self.skip_digits();
 
-        if self.at_end() {
-            return Err(Error::InvalidNumber(self.calc_char_pos_at(start)));
-        }
-
-        self.parse_number_impl()
-            .map_err(|_| Error::InvalidNumber(self.calc_char_pos_at(start)))
-    }
-
-    fn parse_number_impl(&mut self) -> Result<f64, Error> {
-        let start = self.pos();
-
-        let mut c = self.curr_byte()?;
-
-        // Consume sign.
-        if c.is_sign() {
-            self.advance(1);
-            c = self.curr_byte()?;
-        }
-
-        // Consume integer.
-        match c {
-            b'0'..=b'9' => self.skip_digits(),
-            b'.' => {}
-            _ => return Err(Error::InvalidNumber(0)),
-        }
-
-        // Consume fraction.
-        if let Ok(b'.') = self.curr_byte() {
-            self.advance(1);
+        if self.eat(".") {
             self.skip_digits();
         }
 
-        if let Ok(c) = self.curr_byte() {
-            if matches!(c, b'e' | b'E') {
-                let c2 = self.next_byte()?;
-                // Check for `em`/`ex`.
-                if c2 != b'm' && c2 != b'x' {
-                    self.advance(1);
+        // Without digits, `e` belongs to a unit like `em`.
+        let mut exponent = *self;
+        if exponent.eat("e") || exponent.eat("E") {
+            exponent.skip_sign();
 
-                    match self.curr_byte()? {
-                        b'+' | b'-' => {
-                            self.advance(1);
-                            self.skip_digits();
-                        }
-                        b'0'..=b'9' => self.skip_digits(),
-                        _ => {
-                            return Err(Error::InvalidNumber(0));
-                        }
-                    }
-                }
+            if !exponent.skip_digits().is_empty() {
+                *self = exponent;
             }
         }
 
-        let s = self.slice_back(start);
-
-        // Use the default f64 parser now.
-        if let Ok(n) = f64::from_str(s) {
-            // inf, nan, etc. are an error.
-            if n.is_finite() {
-                return Ok(n);
-            }
+        match f64::from_str(self.slice_back(start)) {
+            Ok(n) if n.is_finite() => Ok(n),
+            _ => Err(Error::InvalidNumber(start)),
         }
+    }
 
-        Err(Error::InvalidNumber(0))
+    fn skip_sign(&mut self) {
+        if matches!(self.peek(), Some(b'+' | b'-')) {
+            self.advance(1);
+        }
+    }
+
+    fn skip_digits(&mut self) -> &str {
+        self.take_while(|c| c.is_ascii_digit())
     }
 
     /// Parses number from a list of numbers.
     pub fn parse_list_number(&mut self) -> Result<f64, Error> {
         if self.at_end() {
-            return Err(Error::UnexpectedEndOfStream);
+            return Err(Error::UnexpectedEnd);
         }
 
         let n = self.parse_number()?;
-        self.skip_spaces();
-        self.parse_list_separator();
+        self.skip_separator();
         Ok(n)
     }
 }
@@ -165,8 +122,7 @@ impl Iterator for NumberListParser<'_> {
 #[rustfmt::skip]
 #[cfg(test)]
 mod tests {
-    use alloc::string::ToString;
-    use crate::Stream;
+    use crate::{Error, Stream};
 
     macro_rules! test_p {
         ($name:ident, $text:expr, $result:expr) => (
@@ -201,15 +157,16 @@ mod tests {
     test_p!(parse_21, "12345678901234567890", 12345678901234567000.0);
     test_p!(parse_22, "0.", 0.0);
     test_p!(parse_23, "1.3e-2", 0.013);
-    // test_number!(parse_24, "1e", 1.0); // TODO: this
+    test_p!(parse_24, "1e", 1.0);
+    test_p!(parse_25, "1e+", 1.0);
+    test_p!(parse_26, "1Em", 1.0);
 
     macro_rules! test_p_err {
         ($name:ident, $text:expr) => (
             #[test]
             fn $name() {
                 let mut s = Stream::from($text);
-                assert_eq!(s.parse_number().unwrap_err().to_string(),
-                           "invalid number at position 1");
+                assert_eq!(s.parse_number().unwrap_err(), Error::InvalidNumber(0));
             }
         )
     }

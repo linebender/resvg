@@ -25,6 +25,7 @@ use crate::{
 #[derive(Default)]
 pub(crate) struct FontCache {
     pub(crate) resolved: HashMap<Font, Arc<ResolvedFont>>,
+    pub(crate) fallbacks: HashMap<Font, HashMap<char, Option<Arc<ResolvedFont>>>>,
     // `None` marks faces that failed to load, so they are not requested again.
     loaded: HashMap<FontKey, Option<LoadedFont>>,
     used: HashSet<FontKey>,
@@ -32,6 +33,7 @@ pub(crate) struct FontCache {
 
 pub(crate) struct LoadedFont {
     data: FontData,
+    blob: linebender_resource_handle::Blob<u8>,
     font: skrifa::Font,
     instances: HashMap<Vec<FontVariation>, FontInstance>,
     instance_key: Vec<FontVariation>,
@@ -41,7 +43,6 @@ pub(crate) struct LoadedFont {
 
 pub(crate) struct FontInstance {
     pub(crate) font: skrifa::Font,
-    pub(crate) plans: Vec<harfrust::ShapePlan>,
     outlines: HashMap<GlyphId, Option<tiny_skia_path::Path>>,
     colr: HashMap<GlyphId, Option<Tree>>,
 }
@@ -71,6 +72,10 @@ impl FontCache {
 
     pub(crate) fn get(&mut self, key: FontKey) -> Option<&mut LoadedFont> {
         self.loaded.get_mut(&key)?.as_mut()
+    }
+
+    pub(crate) fn get_ref(&self, key: FontKey) -> Option<&LoadedFont> {
+        self.loaded.get(&key)?.as_ref()
     }
 
     pub(crate) fn mark_used(&mut self, key: FontKey) {
@@ -149,15 +154,36 @@ impl FontCache {
 impl LoadedFont {
     fn new(data: FontData) -> Option<Self> {
         let font = skrifa::Font::new(data.data.clone(), data.index)?;
+        let blob = linebender_resource_handle::Blob::new(data.data.clone());
 
         Some(Self {
             data,
+            blob,
             font,
             instances: HashMap::new(),
             instance_key: Vec::new(),
             svg: HashMap::new(),
             raster: HashMap::new(),
         })
+    }
+
+    pub(crate) fn covers(&self, c: char) -> bool {
+        self.font.charmap().map_unicode(c).is_some()
+    }
+
+    pub(crate) fn blob_id(&self) -> u64 {
+        self.blob.id()
+    }
+
+    pub(crate) fn shaping_font<'a>(
+        &'a self,
+        synthesis: &'a parlance::Synthesis,
+    ) -> parley_engine::FontInstanceRef<'a> {
+        parley_engine::FontInstanceRef {
+            data: &self.blob,
+            index: self.data.index,
+            synthesis,
+        }
     }
 
     pub(crate) fn instance(
@@ -185,7 +211,6 @@ impl LoadedFont {
 
             let instance = FontInstance {
                 font,
-                plans: Vec::new(),
                 outlines: HashMap::new(),
                 colr: HashMap::new(),
             };
