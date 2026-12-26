@@ -692,6 +692,7 @@ use crate::render;
 #[test] fn paint_servers_stop_stop_color_with_currentColor_2() { assert_eq!(render("tests/paint-servers/stop/stop-color-with-currentColor-2"), 0); }
 #[test] fn paint_servers_stop_stop_color_with_currentColor_3() { assert_eq!(render("tests/paint-servers/stop/stop-color-with-currentColor-3"), 0); }
 #[test] fn paint_servers_stop_stop_color_with_currentColor_4() { assert_eq!(render("tests/paint-servers/stop/stop-color-with-currentColor-4"), 0); }
+#[test] fn paint_servers_stop_stop_color_with_currentColor_5() { assert_eq!(render("tests/paint-servers/stop/stop-color-with-currentColor-5"), 0); }
 #[test] fn paint_servers_stop_stop_color_with_inherit_1() { assert_eq!(render("tests/paint-servers/stop/stop-color-with-inherit-1"), 0); }
 #[test] fn paint_servers_stop_stop_color_with_inherit_2() { assert_eq!(render("tests/paint-servers/stop/stop-color-with-inherit-2"), 0); }
 #[test] fn paint_servers_stop_stop_color_with_inherit_3() { assert_eq!(render("tests/paint-servers/stop/stop-color-with-inherit-3"), 0); }
