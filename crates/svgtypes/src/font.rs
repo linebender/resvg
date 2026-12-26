@@ -5,13 +5,50 @@ use crate::Error;
 use crate::stream::Stream;
 use alloc::format;
 use alloc::string::{String, ToString};
-use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt::Display;
 
 /// Parses a list of font families and generic families from a string.
 pub fn parse_font_families(text: &str) -> Result<Vec<FontFamily>, Error> {
-    Stream::parse_all(text, Stream::parse_font_families)
+    let mut s = Stream::from(text);
+    let mut families = Vec::new();
+
+    loop {
+        s.skip_spaces();
+
+        let family = if matches!(s.peek(), Some(b'\'' | b'"')) {
+            FontFamily::Named(s.parse_quoted_string()?.to_string())
+        } else {
+            let mut idents = Vec::new();
+
+            while !matches!(s.peek(), None | Some(b',')) {
+                idents.push(s.parse_ident()?);
+                s.skip_spaces();
+            }
+
+            // TODO: No CSS keyword must be matched as a family name...
+            match idents.join(" ").as_str() {
+                "serif" => FontFamily::Serif,
+                "sans-serif" => FontFamily::SansSerif,
+                "cursive" => FontFamily::Cursive,
+                "fantasy" => FontFamily::Fantasy,
+                "monospace" => FontFamily::Monospace,
+                name => FontFamily::Named(name.to_string()),
+            }
+        };
+
+        if family != FontFamily::Named(String::new()) {
+            families.push(family);
+        }
+
+        s.skip_spaces();
+
+        if s.at_end() {
+            return Ok(families);
+        }
+
+        s.expect(",")?;
+    }
 }
 
 /// A type of font family.
@@ -42,58 +79,6 @@ impl Display for FontFamily {
             Self::Named(s) => format!("\"{s}\""),
         };
         write!(f, "{str}")
-    }
-}
-
-impl Stream<'_> {
-    pub fn parse_font_families(&mut self) -> Result<Vec<FontFamily>, Error> {
-        let mut families = vec![];
-
-        while !self.at_end() {
-            self.skip_spaces();
-
-            let family = {
-                if matches!(self.peek(), Some(b'\'' | b'"')) {
-                    let res = self.parse_quoted_string()?;
-                    FontFamily::Named(res.to_string())
-                } else {
-                    let mut idents = vec![];
-
-                    while !matches!(self.peek(), None | Some(b',')) {
-                        idents.push(self.parse_ident()?.to_string());
-                        self.skip_spaces();
-                    }
-
-                    let joined = idents.join(" ");
-
-                    // TODO: No CSS keyword must be matched as a family name...
-                    match joined.as_str() {
-                        "serif" => FontFamily::Serif,
-                        "sans-serif" => FontFamily::SansSerif,
-                        "cursive" => FontFamily::Cursive,
-                        "fantasy" => FontFamily::Fantasy,
-                        "monospace" => FontFamily::Monospace,
-                        _ => FontFamily::Named(joined),
-                    }
-                }
-            };
-
-            families.push(family);
-
-            if !self.eat(",") {
-                break;
-            }
-        }
-
-        let families = families
-            .into_iter()
-            .filter(|f| match f {
-                FontFamily::Named(s) => !s.is_empty(),
-                _ => true,
-            })
-            .collect();
-
-        Ok(families)
     }
 }
 
@@ -308,6 +293,7 @@ pub fn parse_font_variant_numeric(text: &str) -> Result<Vec<FontFeature>, Error>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::vec;
 
     macro_rules! font_family {
         ($name:ident, $text:expr, $result:expr) => (
@@ -353,6 +339,7 @@ mod tests {
     font_family!(font_family_17, "México, café, sans-serif",
         vec![named!("México"), named!("café"), SANS_SERIF]);
     font_family!(font_family_18, "--a, -b", vec![named!("--a"), named!("-b")]);
+    font_family!(font_family_19, "'Arial' , serif", vec![named!("Arial"), SERIF]);
 
     macro_rules! font_family_err {
         ($name:ident, $text:expr, $result:expr) => (
