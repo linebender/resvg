@@ -472,6 +472,21 @@ fn write_declaration<'a, 'input>(
     } else if let Some(aid) = AId::from_str(declaration.name) {
         // Parse only the presentation attributes.
         if aid.is_presentation() {
+            if aid == AId::Transform
+                && ![
+                    "none",
+                    "inherit",
+                    "initial",
+                    "unset",
+                    "revert",
+                    "revert-layer",
+                ]
+                .iter()
+                .any(|keyword| val.eq_ignore_ascii_case(keyword))
+                && val.parse::<svgtypes::Transform>().is_err()
+            {
+                return;
+            }
             insert(aid, storage(val), imp);
         }
     }

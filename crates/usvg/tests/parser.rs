@@ -949,3 +949,19 @@ fn text_on_path_with_huge_scale() {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).unwrap();
     assert!(tree.node_by_id("text1").is_some());
 }
+
+#[test]
+fn invalid_css_transform_preserves_lower_priority_transform() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>
+        <style>#from-css { transform: translate(20 0) }</style>
+        <rect id='from-attribute' width='5' height='5' transform='translate(10 0)' style='transform: bogus(5)'/>
+        <rect id='from-css' width='5' height='5' style='transform: bogus(5)'/>
+        <rect id='reset' width='5' height='5' transform='translate(30 0)' style='transform: none'/>
+    </svg>";
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+    let x = |id| tree.node_by_id(id).unwrap().abs_bounding_box().unwrap().x();
+    assert_eq!(x("from-attribute"), 10.0);
+    assert_eq!(x("from-css"), 20.0);
+    assert_eq!(x("reset"), 0.0);
+}
