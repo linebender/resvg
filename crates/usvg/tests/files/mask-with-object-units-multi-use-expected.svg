@@ -1,6 +1,6 @@
 <svg width="200" height="200" xmlns="http://www.w3.org/2000/svg">
     <defs>
-        <mask id="mask1" maskUnits="userSpaceOnUse" x="-10" y="-10" width="120.00001" height="120.00001">
+        <mask id="mask1" maskUnits="userSpaceOnUse" x="-10" y="-10" width="120" height="120">
             <g transform="matrix(100 0 0 100 0 0)">
                 <path fill="#ffffff" stroke="none" d="M 0.1 0.1 L 0.9 0.1 L 0.9 0.9 L 0.1 0.9 Z"/>
             </g>

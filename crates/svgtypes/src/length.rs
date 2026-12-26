@@ -19,6 +19,18 @@ pub enum LengthUnit {
     Percent,
 }
 
+const UNITS: [(&str, LengthUnit); 9] = [
+    ("em", LengthUnit::Em),
+    ("ex", LengthUnit::Ex),
+    ("px", LengthUnit::Px),
+    ("in", LengthUnit::In),
+    ("cm", LengthUnit::Cm),
+    ("mm", LengthUnit::Mm),
+    ("pt", LengthUnit::Pt),
+    ("pc", LengthUnit::Pc),
+    ("%", LengthUnit::Percent),
+];
+
 /// Representation of the [`<length>`] type.
 ///
 /// [`<length>`]: https://www.w3.org/TR/SVG2/types.html#InterfaceSVGLength
@@ -69,14 +81,7 @@ impl core::str::FromStr for Length {
 
     #[inline]
     fn from_str(text: &str) -> Result<Self, Error> {
-        let mut s = Stream::from(text);
-        let l = s.parse_length()?;
-
-        if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
-        }
-
-        Ok(Self::new(l.number, l.unit))
+        Stream::parse_all(text, Stream::parse_length)
     }
 }
 
@@ -89,54 +94,19 @@ impl Stream<'_> {
     ///
     /// - Suffix must be lowercase, otherwise it will be an error.
     pub fn parse_length(&mut self) -> Result<Length, Error> {
-        self.skip_spaces();
-
         let n = self.parse_number()?;
-
-        if self.at_end() {
-            return Ok(Length::new(n, LengthUnit::None));
-        }
-
-        let u = if self.starts_with(b"%") {
-            LengthUnit::Percent
-        } else if self.starts_with(b"em") {
-            LengthUnit::Em
-        } else if self.starts_with(b"ex") {
-            LengthUnit::Ex
-        } else if self.starts_with(b"px") {
-            LengthUnit::Px
-        } else if self.starts_with(b"in") {
-            LengthUnit::In
-        } else if self.starts_with(b"cm") {
-            LengthUnit::Cm
-        } else if self.starts_with(b"mm") {
-            LengthUnit::Mm
-        } else if self.starts_with(b"pt") {
-            LengthUnit::Pt
-        } else if self.starts_with(b"pc") {
-            LengthUnit::Pc
-        } else {
-            LengthUnit::None
-        };
-
-        match u {
-            LengthUnit::Percent => self.advance(1),
-            LengthUnit::None => {}
-            _ => self.advance(2),
-        }
-
-        Ok(Length::new(n, u))
+        let unit = UNITS.iter().find(|(name, _)| self.eat(name));
+        Ok(Length::new(n, unit.map_or(LengthUnit::None, |(_, u)| *u)))
     }
 
     /// Parses length from a list of lengths.
     pub fn parse_list_length(&mut self) -> Result<Length, Error> {
         if self.at_end() {
-            return Err(Error::UnexpectedEndOfStream);
+            return Err(Error::UnexpectedEnd);
         }
 
         let l = self.parse_length()?;
-        self.skip_spaces();
-        self.parse_list_separator();
+        self.skip_separator();
         Ok(l)
     }
 }
@@ -187,7 +157,6 @@ impl Iterator for LengthListParser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::ToString;
     use core::str::FromStr;
 
     macro_rules! test_p {
@@ -212,6 +181,7 @@ mod tests {
     test_p!(parse_11, "1e0", Length::new(1.0, LengthUnit::None));
     test_p!(parse_12, "1.0e0", Length::new(1.0, LengthUnit::None));
     test_p!(parse_13, "1.0e0em", Length::new(1.0, LengthUnit::Em));
+    test_p!(trailing_space, "50px ", Length::new(50.0, LengthUnit::Px));
 
     #[test]
     fn parse_14() {
@@ -235,13 +205,11 @@ mod tests {
     fn err_1() {
         let mut s = Stream::from("1q");
         assert_eq!(s.parse_length().unwrap(), Length::new(1.0, LengthUnit::None));
-        assert_eq!(s.parse_length().unwrap_err().to_string(),
-                   "invalid number at position 2");
+        assert_eq!(s.parse_length().unwrap_err(), Error::InvalidNumber(1));
     }
 
     #[test]
     fn err_2() {
-        assert_eq!(Length::from_str("1mmx").unwrap_err().to_string(),
-                   "unexpected data at position 4");
+        assert_eq!(Length::from_str("1mmx").unwrap_err(), Error::UnexpectedData(3));
     }
 }
