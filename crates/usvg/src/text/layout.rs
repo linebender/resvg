@@ -168,11 +168,11 @@ struct GlyphCluster {
 }
 
 impl GlyphCluster {
-    pub(crate) fn height(&self) -> f32 {
+    fn height(&self) -> f32 {
         self.ascent - self.descent
     }
 
-    pub(crate) fn transform(&self) -> Transform {
+    fn transform(&self) -> Transform {
         self.path_transform.post_concat(self.transform)
     }
 }
@@ -440,7 +440,7 @@ fn collect_decoration_spans(span_idx: usize, clusters: &[GlyphCluster]) -> Vec<D
     spans
 }
 
-pub(crate) fn convert_decoration(
+fn convert_decoration(
     dy: f32,
     span: &TextSpan,
     font: &ResolvedFont,
@@ -493,9 +493,9 @@ pub(crate) fn convert_decoration(
 /// Basically a horizontal line, that will be used for underline, overline and line-through.
 /// It doesn't have a height, since it depends on the Font metrics.
 #[derive(Clone, Copy)]
-pub(crate) struct DecorationSpan {
-    pub(crate) width: f32,
-    pub(crate) transform: Transform,
+struct DecorationSpan {
+    width: f32,
+    transform: Transform,
 }
 
 /// Resolves clusters positions.
@@ -616,11 +616,7 @@ fn resolve_clusters_positions_horizontal(
 // For now, resvg simply tries to match Chrome's output and not the mythical SVG spec output.
 //
 // See `alignment_baseline_shift` method comment for more details.
-pub(crate) fn resolve_baseline(
-    span: &TextSpan,
-    font: &ResolvedFont,
-    writing_mode: WritingMode,
-) -> f32 {
+fn resolve_baseline(span: &TextSpan, font: &ResolvedFont, writing_mode: WritingMode) -> f32 {
     let mut shift = -resolve_baseline_shift(&span.baseline_shift, font, span.font_size.get());
 
     // TODO: support vertical layout as well
@@ -729,7 +725,7 @@ fn resolve_clusters_positions_path(
     (last_x, last_y)
 }
 
-pub(crate) fn process_anchor(a: TextAnchor, text_width: f32) -> f32 {
+fn process_anchor(a: TextAnchor, text_width: f32) -> f32 {
     match a {
         TextAnchor::Start => 0.0, // Nothing.
         TextAnchor::Middle => -text_width / 2.0,
@@ -737,10 +733,10 @@ pub(crate) fn process_anchor(a: TextAnchor, text_width: f32) -> f32 {
     }
 }
 
-pub(crate) struct PathNormal {
-    pub(crate) x: f32,
-    pub(crate) y: f32,
-    pub(crate) angle: f32,
+struct PathNormal {
+    x: f32,
+    y: f32,
+    angle: f32,
 }
 
 fn collect_normals(
@@ -1563,7 +1559,7 @@ fn resolve_font(
 /// [In the CSS spec](https://www.w3.org/TR/css-text-3/#cursive-tracking).
 ///
 /// The list itself is from: https://github.com/harfbuzz/harfbuzz/issues/64
-pub(crate) fn script_supports_letter_spacing(script: unicode_script::Script) -> bool {
+fn script_supports_letter_spacing(script: unicode_script::Script) -> bool {
     use unicode_script::Script;
 
     !matches!(
@@ -1589,7 +1585,7 @@ pub(crate) fn script_supports_letter_spacing(script: unicode_script::Script) -> 
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ResolvedFont {
-    pub(crate) key: FontKey,
+    key: FontKey,
 
     units_per_em: NonZeroU16,
 
@@ -1613,7 +1609,7 @@ pub(crate) struct ResolvedFont {
 /// Checks that the selected character is a word separator.
 ///
 /// According to: https://www.w3.org/TR/css-text-3/#word-separator
-pub(crate) fn is_word_separator_characters(c: char) -> bool {
+fn is_word_separator_characters(c: char) -> bool {
     matches!(
         c as u32,
         0x0020 | 0x00A0 | 0x1361 | 0x010100 | 0x010101 | 0x01039F | 0x01091F
@@ -1622,32 +1618,32 @@ pub(crate) fn is_word_separator_characters(c: char) -> bool {
 
 impl ResolvedFont {
     #[inline]
-    pub(crate) fn scale(&self, font_size: f32) -> f32 {
+    fn scale(&self, font_size: f32) -> f32 {
         font_size / self.units_per_em.get() as f32
     }
 
     #[inline]
-    pub(crate) fn ascent(&self, font_size: f32) -> f32 {
+    fn ascent(&self, font_size: f32) -> f32 {
         self.ascent as f32 * self.scale(font_size)
     }
 
     #[inline]
-    pub(crate) fn descent(&self, font_size: f32) -> f32 {
+    fn descent(&self, font_size: f32) -> f32 {
         self.descent as f32 * self.scale(font_size)
     }
 
     #[inline]
-    pub(crate) fn height(&self, font_size: f32) -> f32 {
+    fn height(&self, font_size: f32) -> f32 {
         self.ascent(font_size) - self.descent(font_size)
     }
 
     #[inline]
-    pub(crate) fn x_height(&self, font_size: f32) -> f32 {
+    fn x_height(&self, font_size: f32) -> f32 {
         self.x_height.get() as f32 * self.scale(font_size)
     }
 
     #[inline]
-    pub(crate) fn underline_position(&self, font_size: f32) -> f32 {
+    fn underline_position(&self, font_size: f32) -> f32 {
         self.underline_position as f32 * self.scale(font_size)
     }
 
@@ -1657,7 +1653,7 @@ impl ResolvedFont {
     }
 
     #[inline]
-    pub(crate) fn line_through_position(&self, font_size: f32) -> f32 {
+    fn line_through_position(&self, font_size: f32) -> f32 {
         self.line_through_position as f32 * self.scale(font_size)
     }
 
@@ -1739,4 +1735,4 @@ impl ResolvedFont {
     }
 }
 
-pub(crate) type FontsCache = HashMap<Font, Arc<ResolvedFont>>;
+type FontsCache = HashMap<Font, Arc<ResolvedFont>>;

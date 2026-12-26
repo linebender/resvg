@@ -70,7 +70,7 @@ impl core::str::FromStr for Color {
 
 impl Stream<'_> {
     /// Tries to parse a color, but doesn't advance on error.
-    pub fn try_parse_color(&mut self) -> Option<Color> {
+    pub(crate) fn try_parse_color(&mut self) -> Option<Color> {
         let mut s = *self;
         if let Ok(color) = s.parse_color() {
             *self = s;
@@ -81,7 +81,7 @@ impl Stream<'_> {
     }
 
     /// Parses a color.
-    pub fn parse_color(&mut self) -> Result<Color, Error> {
+    fn parse_color(&mut self) -> Result<Color, Error> {
         if self.eat("#") {
             return self.parse_hex_color();
         }

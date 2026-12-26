@@ -59,13 +59,13 @@ impl Stream<'_> {
     /// # Notes
     ///
     /// - Suffix must be lowercase, otherwise it will be an error.
-    pub fn parse_angle(&mut self) -> Result<Angle, Error> {
+    pub(crate) fn parse_angle(&mut self) -> Result<Angle, Error> {
         let n = self.parse_number()?;
         let unit = self.parse_angle_unit().unwrap_or(AngleUnit::Degrees);
         Ok(Angle::new(n, unit))
     }
 
-    pub fn parse_angle_unit(&mut self) -> Option<AngleUnit> {
+    pub(crate) fn parse_angle_unit(&mut self) -> Option<AngleUnit> {
         const UNITS: [(&str, AngleUnit); 4] = [
             ("deg", AngleUnit::Degrees),
             ("grad", AngleUnit::Gradians),

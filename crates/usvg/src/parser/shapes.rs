@@ -24,7 +24,7 @@ pub(crate) fn convert(node: SvgNode, state: &converter::State) -> Option<Arc<Pat
     }
 }
 
-pub(crate) fn convert_path(node: SvgNode) -> Option<Arc<Path>> {
+fn convert_path(node: SvgNode) -> Option<Arc<Path>> {
     let value: &str = node.attribute(AId::D)?;
     convert_path_data(value)
 }

@@ -15,13 +15,13 @@ use crate::{
     BlendMode, ImageRendering, Opacity, ShapeRendering, SpreadMethod, TextRendering, Units,
     Visibility,
 };
-pub use names::{AId, EId};
+pub(crate) use names::{AId, EId};
 
 /// An SVG tree container.
 ///
 /// Contains only element and text nodes.
 /// Text nodes are present only inside the `text` element.
-pub struct Document<'input> {
+pub(crate) struct Document<'input> {
     nodes: Vec<NodeData>,
     attrs: Vec<Attribute<'input>>,
     links: HashMap<String, NodeId>,
@@ -33,7 +33,7 @@ pub struct Document<'input> {
 impl<'input> Document<'input> {
     /// Returns the root node.
     #[inline]
-    pub fn root<'a>(&'a self) -> SvgNode<'a, 'input> {
+    pub(crate) fn root<'a>(&'a self) -> SvgNode<'a, 'input> {
         SvgNode {
             id: NodeId::new(0),
             d: &self.nodes[0],
@@ -43,7 +43,7 @@ impl<'input> Document<'input> {
 
     /// Returns the root element.
     #[inline]
-    pub fn root_element<'a>(&'a self) -> SvgNode<'a, 'input> {
+    pub(crate) fn root_element<'a>(&'a self) -> SvgNode<'a, 'input> {
         // `unwrap` is safe, because `Document` is guarantee to have at least one element.
         self.root().first_element_child().unwrap()
     }
@@ -52,7 +52,7 @@ impl<'input> Document<'input> {
     ///
     /// Shorthand for `doc.root().descendants()`.
     #[inline]
-    pub fn descendants<'a>(&'a self) -> Descendants<'a, 'input> {
+    fn descendants<'a>(&'a self) -> Descendants<'a, 'input> {
         self.root().descendants()
     }
 
@@ -61,7 +61,7 @@ impl<'input> Document<'input> {
     /// Unlike the [`Descendants`] iterator, this is just a HashMap lookup.
     /// Meaning it's way faster.
     #[inline]
-    pub fn element_by_id<'a>(&'a self, id: &str) -> Option<SvgNode<'a, 'input>> {
+    pub(crate) fn element_by_id<'a>(&'a self, id: &str) -> Option<SvgNode<'a, 'input>> {
         let node_id = self.links.get(id)?;
         Some(self.get(*node_id))
     }
@@ -202,13 +202,13 @@ struct NodeData {
 
 /// An attribute.
 #[derive(Clone)]
-pub struct Attribute<'input> {
+struct Attribute<'input> {
     /// Attribute's name.
-    pub name: AId,
+    name: AId,
     /// Attribute's value.
-    pub value: roxmltree::StringStorage<'input>,
+    value: roxmltree::StringStorage<'input>,
     /// Attribute's importance
-    pub important: bool,
+    important: bool,
 }
 
 impl std::fmt::Debug for Attribute<'_> {
@@ -223,7 +223,7 @@ impl std::fmt::Debug for Attribute<'_> {
 
 /// An SVG node.
 #[derive(Clone, Copy)]
-pub struct SvgNode<'a, 'input: 'a> {
+pub(crate) struct SvgNode<'a, 'input: 'a> {
     id: NodeId,
     doc: &'a Document<'input>,
     d: &'a NodeData,
@@ -246,25 +246,25 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
 
     /// Checks if the current node is an element.
     #[inline]
-    pub fn is_element(&self) -> bool {
+    pub(crate) fn is_element(&self) -> bool {
         matches!(self.d.kind, NodeKind::Element { .. })
     }
 
     /// Checks if the current node is a text.
     #[inline]
-    pub fn is_text(&self) -> bool {
+    pub(crate) fn is_text(&self) -> bool {
         matches!(self.d.kind, NodeKind::Text(_))
     }
 
     /// Returns node's document.
     #[inline]
-    pub fn document(&self) -> &'a Document<'input> {
+    pub(crate) fn document(&self) -> &'a Document<'input> {
         self.doc
     }
 
     /// Returns element's tag name, unless the current node is text.
     #[inline]
-    pub fn tag_name(&self) -> Option<EId> {
+    pub(crate) fn tag_name(&self) -> Option<EId> {
         match self.d.kind {
             NodeKind::Element { tag_name, .. } => Some(tag_name),
             _ => None,
@@ -274,12 +274,12 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
     ///
     /// Returns an empty string otherwise.
     #[inline]
-    pub fn element_id(&self) -> &'a str {
+    pub(crate) fn element_id(&self) -> &'a str {
         self.attribute(AId::Id).unwrap_or("")
     }
 
     /// Returns an attribute value.
-    pub fn attribute<T: FromValue<'a, 'input>>(&self, aid: AId) -> Option<T> {
+    pub(crate) fn attribute<T: FromValue<'a, 'input>>(&self, aid: AId) -> Option<T> {
         if self.has_circular_reference(aid) {
             return None;
         }
@@ -323,7 +323,7 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
     /// Returns an attribute value.
     ///
     /// Same as `SvgNode::attribute`, but doesn't show a warning.
-    pub fn try_attribute<T: FromValue<'a, 'input>>(&self, aid: AId) -> Option<T> {
+    pub(crate) fn try_attribute<T: FromValue<'a, 'input>>(&self, aid: AId) -> Option<T> {
         if self.has_circular_reference(aid) {
             return None;
         }
@@ -343,13 +343,13 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
 
     /// Checks if an attribute is present.
     #[inline]
-    pub fn has_attribute(&self, aid: AId) -> bool {
+    pub(crate) fn has_attribute(&self, aid: AId) -> bool {
         self.attributes().iter().any(|a| a.name == aid)
     }
 
     /// Returns a list of all element's attributes.
     #[inline]
-    pub fn attributes(&self) -> &'a [Attribute<'input>] {
+    fn attributes(&self) -> &'a [Attribute<'input>] {
         match self.d.kind {
             NodeKind::Element { ref attributes, .. } => &self.doc.attrs[attributes.to_urange()],
             _ => &[],
@@ -363,7 +363,7 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
     ///
     /// For non-inheritable attributes checks only the current node and the parent one.
     /// As per SVG spec.
-    pub fn find_attribute<T: FromValue<'a, 'input>>(&self, aid: AId) -> Option<T> {
+    pub(crate) fn find_attribute<T: FromValue<'a, 'input>>(&self, aid: AId) -> Option<T> {
         if self.has_circular_reference(aid) {
             return None;
         }
@@ -394,7 +394,7 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
     }
 
     /// Returns the value of the `color` property.
-    pub fn current_color(&self) -> svgtypes::Color {
+    pub(crate) fn current_color(&self) -> svgtypes::Color {
         self.find_attribute(AId::Color)
             .unwrap_or_else(svgtypes::Color::black)
     }
@@ -403,7 +403,7 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
     ///
     /// For text nodes returns its content. For elements returns the first child node text.
     #[inline]
-    pub fn text(&self) -> &'a str {
+    pub(crate) fn text(&self) -> &'a str {
         match self.d.kind {
             NodeKind::Element { .. } => match self.first_child() {
                 Some(child) if child.is_text() => match self.doc.nodes[child.id.get_usize()].kind {
@@ -419,55 +419,55 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
 
     /// Returns a parent node.
     #[inline]
-    pub fn parent(&self) -> Option<Self> {
+    fn parent(&self) -> Option<Self> {
         self.d.parent.map(|id| self.doc.get(id))
     }
 
     /// Returns the parent element.
     #[inline]
-    pub fn parent_element(&self) -> Option<Self> {
+    pub(crate) fn parent_element(&self) -> Option<Self> {
         self.ancestors().skip(1).find(|n| n.is_element())
     }
 
     /// Returns the next sibling.
     #[inline]
-    pub fn next_sibling(&self) -> Option<Self> {
+    fn next_sibling(&self) -> Option<Self> {
         self.d.next_sibling.map(|id| self.doc.get(id))
     }
 
     /// Returns the first child.
     #[inline]
-    pub fn first_child(&self) -> Option<Self> {
+    pub(crate) fn first_child(&self) -> Option<Self> {
         self.d.children.map(|(id, _)| self.doc.get(id))
     }
 
     /// Returns the first child element.
     #[inline]
-    pub fn first_element_child(&self) -> Option<Self> {
+    fn first_element_child(&self) -> Option<Self> {
         self.children().find(|n| n.is_element())
     }
 
     /// Returns the last child.
     #[inline]
-    pub fn last_child(&self) -> Option<Self> {
+    fn last_child(&self) -> Option<Self> {
         self.d.children.map(|(_, id)| self.doc.get(id))
     }
 
     /// Checks if the node has child nodes.
     #[inline]
-    pub fn has_children(&self) -> bool {
+    pub(crate) fn has_children(&self) -> bool {
         self.d.children.is_some()
     }
 
     /// Returns an iterator over ancestor nodes starting at this node.
     #[inline]
-    pub fn ancestors(&self) -> Ancestors<'a, 'input> {
+    pub(crate) fn ancestors(&self) -> Ancestors<'a, 'input> {
         Ancestors(Some(*self))
     }
 
     /// Returns an iterator over children nodes.
     #[inline]
-    pub fn children(&self) -> Children<'a, 'input> {
+    pub(crate) fn children(&self) -> Children<'a, 'input> {
         Children {
             front: self.first_child(),
             back: self.last_child(),
@@ -485,13 +485,13 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
 
     /// Returns an iterator over this node and its descendants.
     #[inline]
-    pub fn descendants(&self) -> Descendants<'a, 'input> {
+    pub(crate) fn descendants(&self) -> Descendants<'a, 'input> {
         Descendants(self.traverse())
     }
 
     /// Returns an iterator over elements linked via `xlink:href`.
     #[inline]
-    pub fn href_iter(&self) -> HrefIter<'a, 'input> {
+    pub(crate) fn href_iter(&self) -> HrefIter<'a, 'input> {
         HrefIter {
             doc: self.document(),
             origin: self.id(),
@@ -522,7 +522,7 @@ impl std::fmt::Debug for SvgNode<'_, '_> {
 
 /// An iterator over ancestor nodes.
 #[derive(Clone, Debug)]
-pub struct Ancestors<'a, 'input: 'a>(Option<SvgNode<'a, 'input>>);
+pub(crate) struct Ancestors<'a, 'input: 'a>(Option<SvgNode<'a, 'input>>);
 
 impl<'a, 'input: 'a> Iterator for Ancestors<'a, 'input> {
     type Item = SvgNode<'a, 'input>;
@@ -537,7 +537,7 @@ impl<'a, 'input: 'a> Iterator for Ancestors<'a, 'input> {
 
 /// An iterator over children nodes.
 #[derive(Clone, Debug)]
-pub struct Children<'a, 'input: 'a> {
+pub(crate) struct Children<'a, 'input: 'a> {
     front: Option<SvgNode<'a, 'input>>,
     back: Option<SvgNode<'a, 'input>>,
 }
@@ -599,7 +599,7 @@ impl<'a, 'input: 'a> Iterator for Traverse<'a, 'input> {
 
 /// A descendants iterator.
 #[derive(Clone, Debug)]
-pub struct Descendants<'a, 'input: 'a>(Traverse<'a, 'input>);
+pub(crate) struct Descendants<'a, 'input: 'a>(Traverse<'a, 'input>);
 
 impl<'a, 'input: 'a> Iterator for Descendants<'a, 'input> {
     type Item = SvgNode<'a, 'input>;
@@ -653,7 +653,7 @@ impl VisitedLinks {
 
 /// An iterator over `xlink:href` references.
 #[derive(Clone, Debug)]
-pub struct HrefIter<'a, 'input: 'a> {
+pub(crate) struct HrefIter<'a, 'input: 'a> {
     doc: &'a Document<'input>,
     origin: NodeId,
     curr: NodeId,
@@ -696,7 +696,7 @@ impl<'a, 'input: 'a> Iterator for HrefIter<'a, 'input> {
 impl EId {
     /// Checks if this is a
     /// [graphics element](https://www.w3.org/TR/SVG11/intro.html#TermGraphicsElement).
-    pub fn is_graphic(&self) -> bool {
+    pub(crate) fn is_graphic(&self) -> bool {
         matches!(
             self,
             EId::Circle
@@ -714,13 +714,13 @@ impl EId {
 
     /// Checks if this is a
     /// [gradient element](https://www.w3.org/TR/SVG11/intro.html#TermGradientElement).
-    pub fn is_gradient(&self) -> bool {
+    pub(crate) fn is_gradient(&self) -> bool {
         matches!(self, EId::LinearGradient | EId::RadialGradient)
     }
 
     /// Checks if this is a
     /// [paint server element](https://www.w3.org/TR/SVG11/intro.html#TermPaint).
-    pub fn is_paint_server(&self) -> bool {
+    pub(crate) fn is_paint_server(&self) -> bool {
         matches!(
             self,
             EId::LinearGradient | EId::RadialGradient | EId::Pattern
@@ -896,7 +896,7 @@ fn is_non_inheritable(id: AId) -> bool {
 
 // TODO: is there a way yo make it less ugly? Too many lifetimes.
 /// A trait for parsing attribute values.
-pub trait FromValue<'a, 'input: 'a>: Sized {
+pub(crate) trait FromValue<'a, 'input: 'a>: Sized {
     /// Parses an attribute value.
     ///
     /// When `None` is returned, the attribute value will be logged as a parsing failure.

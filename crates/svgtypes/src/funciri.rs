@@ -48,7 +48,7 @@ impl<'a> FuncIRI<'a> {
 }
 
 impl<'a> Stream<'a> {
-    pub fn parse_iri(&mut self) -> Result<&'a str, Error> {
+    fn parse_iri(&mut self) -> Result<&'a str, Error> {
         self.expect("#")?;
         let link = self.take_while(|c| !c.is_ascii_whitespace());
 
@@ -59,7 +59,7 @@ impl<'a> Stream<'a> {
         Ok(link)
     }
 
-    pub fn parse_func_iri(&mut self) -> Result<&'a str, Error> {
+    pub(crate) fn parse_func_iri(&mut self) -> Result<&'a str, Error> {
         self.expect("url(")?;
         self.skip_spaces();
 

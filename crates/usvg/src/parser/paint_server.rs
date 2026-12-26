@@ -565,7 +565,7 @@ fn stops_to_color(stops: &[Stop]) -> Option<ServerOrColor> {
 // 1. Replace context fills/strokes that are linked to
 // a use node with their actual values.
 // 2. Convert all object units to UserSpaceOnUse
-pub fn update_paint_servers(
+pub(super) fn update_paint_servers(
     group: &mut Group,
     context_transform: Transform,
     context_bbox: Option<Rect>,
@@ -1107,7 +1107,7 @@ impl Paint {
     }
 
     #[inline]
-    pub(crate) fn content_units(&self) -> Units {
+    fn content_units(&self) -> Units {
         match self {
             Self::Pattern(patt) => patt.content_units,
             _ => Units::UserSpaceOnUse,

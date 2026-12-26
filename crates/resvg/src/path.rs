@@ -3,7 +3,7 @@
 
 use crate::render::Context;
 
-pub fn render(
+pub(crate) fn render(
     path: &usvg::Path,
     blend_mode: tiny_skia::BlendMode,
     ctx: &Context,
@@ -23,7 +23,7 @@ pub fn render(
     }
 }
 
-pub fn fill_path(
+pub(crate) fn fill_path(
     path: &usvg::Path,
     blend_mode: tiny_skia::BlendMode,
     ctx: &Context,
