@@ -11,11 +11,11 @@ use tiny_skia_path::{NonZeroRect, Transform};
 use unicode_script::UnicodeScript;
 
 use super::cache::{FontCache, with_optical_sizing};
-use crate::tree::{BBox, IsValidLength};
+use crate::tree::{BBox, BidiEvent, BidiEventKind, BidiScope, IsValidLength, UnicodeBidi};
 use crate::{
-    AlignmentBaseline, ApproxZeroUlps, BaselineShift, DominantBaseline, Fill, FillRule, Font,
-    FontKey, FontResolver, GlyphId, LengthAdjust, PaintOrder, Path, ShapeRendering, Stroke, Text,
-    TextAnchor, TextChunk, TextDecorationStyle, TextFlow, TextPath, TextSpan, WritingMode,
+    AlignmentBaseline, ApproxZeroUlps, BaselineShift, Direction, DominantBaseline, Fill, FillRule,
+    Font, FontKey, FontResolver, GlyphId, LengthAdjust, PaintOrder, Path, ShapeRendering, Stroke,
+    Text, TextAnchor, TextChunk, TextDecorationStyle, TextFlow, TextPath, TextSpan, WritingMode,
 };
 
 /// A glyph that has already been positioned correctly.
@@ -217,7 +217,7 @@ pub(crate) fn layout_text(
             TextFlow::Path(_) => (0.0, 0.0),
         };
 
-        let mut clusters = process_chunk(chunk, resolver, fonts, shaping);
+        let mut clusters = process_chunk(chunk, resolver, fonts, shaping, text_node);
         if clusters.is_empty() {
             char_offset += chunk.text.chars().count();
             continue;
@@ -588,7 +588,19 @@ fn resolve_clusters_positions_horizontal(
         advance += cluster.advance;
     }
 
-    let mut x = shifts[first].0 - left + process_anchor(chunk.anchor, right - left);
+    // The chunk is placed by its own anchor and direction.
+    let direction = chunk_direction(chunk, writing_mode);
+    let mut x = shifts[first].0 - left + process_anchor(chunk.anchor, direction, right - left);
+
+    // The text position the next chunk continues from does not depend on the anchor or direction of this
+    // chunk: it is where the text would end if it were anchored at its natural start and ran in the
+    // direction of the paragraph.
+    let flow = match writing_mode {
+        WritingMode::LeftToRight => text.direction,
+        WritingMode::TopToBottom => Direction::LeftToRight,
+    };
+    let natural_start =
+        shifts[first].0 - left + process_anchor(TextAnchor::Start, flow, right - left);
 
     for (cluster, (shift_x, shift_y)) in clusters.iter_mut().zip(&shifts) {
         let cp = offset + cluster.char_idx;
@@ -605,7 +617,14 @@ fn resolve_clusters_positions_horizontal(
         x += cluster.advance;
     }
 
-    (x + shifts[last].0, shifts[last].1)
+    let end_x = match (flow, direction) {
+        // Left-to-right text keeps continuing from the end of the anchored chunk. Browsers continue from the
+        // end of the unanchored one, which differs for the `middle` and `end` anchors.
+        (Direction::LeftToRight, Direction::LeftToRight) => x,
+        (Direction::LeftToRight, _) => natural_start + clusters_length(clusters),
+        (Direction::RightToLeft, _) => natural_start,
+    };
+    (end_x + shifts[last].0, shifts[last].1)
 }
 
 // Baseline resolving in SVG is a mess.
@@ -672,8 +691,13 @@ fn resolve_clusters_positions_path(
         WritingMode::TopToBottom => chunk.y.unwrap_or(0.0),
     };
 
-    let start_offset =
-        chunk_offset + path.start_offset + process_anchor(chunk.anchor, clusters_length(clusters));
+    let start_offset = chunk_offset
+        + path.start_offset
+        + process_anchor(
+            chunk.anchor,
+            chunk_direction(chunk, writing_mode),
+            clusters_length(clusters),
+        );
 
     let normals = collect_normals(text, clusters, &shifts, &path.path, start_offset);
     for ((cluster, normal), (_, dy)) in clusters.iter_mut().zip(normals).zip(shifts) {
@@ -729,11 +753,26 @@ fn resolve_clusters_positions_path(
     (last_x, last_y)
 }
 
-pub(crate) fn process_anchor(a: TextAnchor, text_width: f32) -> f32 {
-    match a {
-        TextAnchor::Start => 0.0, // Nothing.
-        TextAnchor::Middle => -text_width / 2.0,
-        TextAnchor::End => -text_width,
+/// The shift from the chunk position to the start of the text.
+///
+/// `start` and `end` follow the direction of the chunk: right-to-left text ends at a `start` anchor.
+pub(crate) fn process_anchor(a: TextAnchor, direction: Direction, text_width: f32) -> f32 {
+    match (a, direction) {
+        (TextAnchor::Start, Direction::LeftToRight) | (TextAnchor::End, Direction::RightToLeft) => {
+            0.0 // Nothing.
+        }
+        (TextAnchor::Middle, _) => -text_width / 2.0,
+        (TextAnchor::End, Direction::LeftToRight) | (TextAnchor::Start, Direction::RightToLeft) => {
+            -text_width
+        }
+    }
+}
+
+/// The direction of a chunk: `direction` does not apply to a vertical writing mode.
+fn chunk_direction(chunk: &TextChunk, writing_mode: WritingMode) -> Direction {
+    match writing_mode {
+        WritingMode::LeftToRight => chunk.direction,
+        WritingMode::TopToBottom => Direction::LeftToRight,
     }
 }
 
@@ -930,12 +969,13 @@ fn process_chunk(
     resolver: &dyn FontResolver,
     fonts: &mut FontCache,
     ctx: &mut ShapingContext,
+    text_node: &Text,
 ) -> Vec<GlyphCluster> {
     use parley_engine::itemize::Item;
     use parley_engine::{AnalysisDataSources, AnalysisOptions, BaseDirection};
 
-    let text = chunk.text.as_str();
-    if text.is_empty() {
+    let chunk_text = chunk.text.as_str();
+    if chunk_text.is_empty() {
         return Vec::new();
     }
 
@@ -952,19 +992,66 @@ fn process_chunk(
         return Vec::new();
     };
 
-    let span_options: Vec<_> = chunk.spans.iter().map(SpanShapeOptions::new).collect();
-    let mut style_indices = Vec::with_capacity(text.len());
-    let mut items: Vec<Item<'_>> = Vec::new();
-    let mut item_options = None;
-    for (span_idx, (span, options)) in chunk.spans.iter().zip(&span_options).enumerate() {
+    let mut chunk_styles = Vec::with_capacity(chunk_text.len());
+    for (span_idx, span) in chunk.spans.iter().enumerate() {
         let Ok(style_index) = u16::try_from(span_idx) else {
             log::warn!("Text chunks with more than 65536 spans are not supported.");
             return Vec::new();
         };
-        let char_count = text[span.start..span.end].chars().count();
-        style_indices.extend(std::iter::repeat_n(style_index, char_count));
+        let char_count = chunk_text[span.start..span.end].chars().count();
+        chunk_styles.extend(std::iter::repeat_n(style_index, char_count));
+    }
 
-        let char_end = style_indices.len() as u32;
+    // The bidi algorithm runs once for the whole chunk. Its base level is the `direction` of the
+    // `text` element, and each `unicode-bidi` scope adds the Unicode formatting characters CSS
+    // maps it to. Those characters are only analysed and shaped: their clusters are left out, and
+    // positions count characters of the chunk text. A vertical writing mode ignores both.
+    let horizontal = text_node.writing_mode == WritingMode::LeftToRight;
+    let base_direction = match text_node.direction {
+        Direction::RightToLeft if horizontal => BaseDirection::Rtl,
+        _ => BaseDirection::Ltr,
+    };
+    let events: &[BidiEvent] = if horizontal { &chunk.bidi } else { &[] };
+    let controlled = with_bidi_controls(chunk_text, events);
+    let (text, chunk_chars) = match &controlled {
+        Some((text, chars)) => (text.as_str(), Some(chars.as_slice())),
+        None => (chunk_text, None),
+    };
+    let style_indices: Vec<u16> = match chunk_chars {
+        None => chunk_styles,
+        // A formatting character takes the style of the character after it, or before it at the end.
+        Some(chars) => {
+            let mut next = None;
+            let mut styles: Vec<u16> = chars
+                .iter()
+                .rev()
+                .map(|c| {
+                    if let Some(c) = c {
+                        next = chunk_styles.get(*c as usize).copied();
+                    }
+                    next.unwrap_or(u16::MAX)
+                })
+                .collect();
+            styles.reverse();
+            let last = styles
+                .iter()
+                .rev()
+                .copied()
+                .find(|s| *s != u16::MAX)
+                .unwrap_or(0);
+            for style in styles.iter_mut().filter(|s| **s == u16::MAX) {
+                *style = last;
+            }
+            styles
+        }
+    };
+
+    let span_options: Vec<_> = chunk.spans.iter().map(SpanShapeOptions::new).collect();
+    let mut items: Vec<Item<'_>> = Vec::new();
+    let mut item_options = None;
+    for (char_idx, &style_index) in style_indices.iter().enumerate() {
+        let options = &span_options[usize::from(style_index)];
+        let char_end = char_idx as u32 + 1;
         match items.last_mut() {
             Some(item) if item_options == Some(options) => item.char_end = char_end,
             _ => {
@@ -987,7 +1074,7 @@ fn process_chunk(
     analyzer.analyze(
         text,
         &AnalysisOptions {
-            base_direction: BaseDirection::Ltr,
+            base_direction,
             ..Default::default()
         },
         analysis,
@@ -1039,6 +1126,10 @@ fn process_chunk(
         let slice = shaped.run_slice(run_idx as u32);
         atoms.extend(slice.atoms_start().map(|atom| (run_idx, atom, level)));
     }
+    // A formatting character is a grapheme of its own: its atom is left out before the reordering.
+    if let Some(chars) = chunk_chars {
+        atoms.retain(|(_, atom, _)| chars[atom.char_range().start as usize].is_some());
+    }
 
     // UAX #9 L1: whitespace at the end of a line takes the paragraph level.
     let paragraph_level = analysis.paragraph_level().to_u8();
@@ -1086,10 +1177,14 @@ fn process_chunk(
 
         let char_range = atom.char_range();
         let span_idx = usize::from(shaped.characters()[char_range.start as usize].style_index);
+        let char_idx = match chunk_chars {
+            Some(chars) => chars[char_range.start as usize].unwrap_or_default() as usize,
+            None => char_range.start as usize,
+        };
         clusters.push(form_glyph_cluster(
             &glyphs,
             font,
-            char_range.start as usize,
+            char_idx,
             span_idx,
             &text[slice.text_byte_range(char_range)],
             chunk.spans[span_idx].font_size.get(),
@@ -1556,6 +1651,81 @@ fn resolve_font(
         subscript_offset,
         superscript_offset,
     })
+}
+
+/// The chunk text with the Unicode formatting characters of its `unicode-bidi` scopes, and the index
+/// in the chunk text of each of its characters (`None` for a formatting character). `None` when no
+/// scope adds a character.
+fn with_bidi_controls(text: &str, events: &[BidiEvent]) -> Option<(String, Vec<Option<u32>>)> {
+    let mut controlled = String::with_capacity(text.len() + events.len() * 6);
+    let mut chars = Vec::with_capacity(text.len() + events.len() * 2);
+    let mut closers: Vec<&str> = Vec::new();
+    let mut copied = 0;
+    let mut char_idx = 0;
+    let mut add =
+        |controlled: &mut String, chars: &mut Vec<Option<u32>>, piece: &str, from_text: bool| {
+            for c in piece.chars() {
+                controlled.push(c);
+                chars.push(from_text.then_some(char_idx));
+                if from_text {
+                    char_idx += 1;
+                }
+            }
+        };
+    for event in events {
+        if event.byte > copied && event.byte <= text.len() {
+            add(&mut controlled, &mut chars, &text[copied..event.byte], true);
+            copied = event.byte;
+        }
+        match event.kind {
+            BidiEventKind::Open(scope) => {
+                let (open, close) = bidi_controls(scope);
+                add(&mut controlled, &mut chars, open, false);
+                closers.push(close);
+            }
+            BidiEventKind::Close => {
+                if let Some(close) = closers.pop() {
+                    add(&mut controlled, &mut chars, close, false);
+                }
+            }
+        }
+    }
+    add(&mut controlled, &mut chars, &text[copied..], true);
+    for close in closers.into_iter().rev() {
+        add(&mut controlled, &mut chars, close, false);
+    }
+
+    (controlled.len() != text.len()).then_some((controlled, chars))
+}
+
+/// The Unicode formatting characters that open and close the content of a `unicode-bidi` element.
+fn bidi_controls(scope: BidiScope) -> (&'static str, &'static str) {
+    const LRE: &str = "\u{202A}";
+    const RLE: &str = "\u{202B}";
+    const PDF: &str = "\u{202C}";
+    const LRO: &str = "\u{202D}";
+    const RLO: &str = "\u{202E}";
+    const LRI: &str = "\u{2066}";
+    const RLI: &str = "\u{2067}";
+    const FSI: &str = "\u{2068}";
+    const PDI: &str = "\u{2069}";
+    const LRI_LRO: &str = "\u{2066}\u{202D}";
+    const RLI_RLO: &str = "\u{2067}\u{202E}";
+    const PDF_PDI: &str = "\u{202C}\u{2069}";
+
+    let rtl = scope.direction == Direction::RightToLeft;
+    match (scope.unicode_bidi, rtl) {
+        (UnicodeBidi::Normal, _) => ("", ""),
+        (UnicodeBidi::Embed, false) => (LRE, PDF),
+        (UnicodeBidi::Embed, true) => (RLE, PDF),
+        (UnicodeBidi::BidiOverride, false) => (LRO, PDF),
+        (UnicodeBidi::BidiOverride, true) => (RLO, PDF),
+        (UnicodeBidi::Isolate, false) => (LRI, PDI),
+        (UnicodeBidi::Isolate, true) => (RLI, PDI),
+        (UnicodeBidi::IsolateOverride, false) => (LRI_LRO, PDF_PDI),
+        (UnicodeBidi::IsolateOverride, true) => (RLI_RLO, PDF_PDI),
+        (UnicodeBidi::Plaintext, _) => (FSI, PDI),
+    }
 }
 
 /// Checks that selected script supports letter spacing.
