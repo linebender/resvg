@@ -79,6 +79,7 @@ impl Stream<'_> {
             };
 
             families.push(family);
+            self.skip_spaces();
 
             if !self.eat(",") {
                 break;
@@ -353,6 +354,11 @@ mod tests {
     font_family!(font_family_17, "México, café, sans-serif",
         vec![named!("México"), named!("café"), SANS_SERIF]);
     font_family!(font_family_18, "--a, -b", vec![named!("--a"), named!("-b")]);
+
+    font_family!(space_after_quoted_family, "'Noto Sans'  , serif",
+        vec![named!("Noto Sans"), SERIF]);
+    font_family!(quoted_family_fallbacks, "\"Noto Sans\"\t, 'Noto Serif' \n , sans-serif",
+        vec![named!("Noto Sans"), named!("Noto Serif"), SANS_SERIF]);
 
     macro_rules! font_family_err {
         ($name:ident, $text:expr, $result:expr) => (
