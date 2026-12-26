@@ -903,8 +903,8 @@ fn push_references<'a, 'input: 'a>(
     push_link(node, AId::ClipPath, EId::ClipPath, references);
     push_link(node, AId::Mask, EId::Mask, references);
 
-    if let Some(value) = node.attribute::<&str>(AId::Filter) {
-        for filter in svgtypes::FilterValueListParser::from(value).flatten() {
+    if let Some(filters) = node.try_attribute::<Vec<svgtypes::FilterValue>>(AId::Filter) {
+        for filter in filters {
             if let svgtypes::FilterValue::Url(id) = filter {
                 if let Some(link) = node.document().element_by_id(id) {
                     if link.tag_name() == Some(EId::Filter) {

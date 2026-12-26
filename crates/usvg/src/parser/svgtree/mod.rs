@@ -1037,6 +1037,14 @@ impl<'a, 'input: 'a> FromValue<'a, 'input> for Vec<svgtypes::Length> {
     }
 }
 
+impl<'a, 'input: 'a> FromValue<'a, 'input> for Vec<svgtypes::FilterValue<'a>> {
+    fn parse(_: SvgNode, _: AId, value: &'a str) -> Option<Self> {
+        svgtypes::FilterValueListParser::from(value)
+            .collect::<Result<_, _>>()
+            .ok()
+    }
+}
+
 impl<'a, 'input: 'a> FromValue<'a, 'input> for Visibility {
     fn parse(_: SvgNode, _: AId, value: &str) -> Option<Self> {
         match value {
