@@ -130,15 +130,7 @@ impl<'a> FilterValueListParser<'a> {
             b"opacity" => FilterValue::Opacity(parse_generic_color_func(s)?),
             b"saturate" => FilterValue::Saturate(parse_generic_color_func(s)?),
             b"sepia" => FilterValue::Sepia(parse_generic_color_func(s)?),
-            b"url" => {
-                s.expect("#")?;
-                let link = s.take_while(|c| !c.is_ascii_whitespace() && c != b')');
-                if !link.is_empty() {
-                    FilterValue::Url(link)
-                } else {
-                    return Err(Error::InvalidValue);
-                }
-            }
+            b"url" => FilterValue::Url(s.parse_func_iri_argument()?),
             _ => {
                 return Err(Error::UnexpectedData(start));
             }
@@ -464,6 +456,24 @@ mod tests {
         let mut parser = FilterValueListParser::from("url(#qwe)");
         assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Url("qwe"));
         assert!(parser.next().is_none());
+    }
+
+    #[test]
+    fn quoted_filter_urls() {
+        let mut parser = FilterValueListParser::from(r##"url('#first') blur() url( "#second" )"##);
+        assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Url("first"));
+        assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Blur(Length::zero()));
+        assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Url("second"));
+        assert!(parser.next().is_none());
+    }
+
+    #[test]
+    fn invalid_quoted_filter_urls() {
+        for input in ["url('#')", "url('#id\")", "url('external.svg#id')"] {
+            let mut parser = FilterValueListParser::from(input);
+            assert!(parser.next().unwrap().is_err());
+            assert!(parser.next().is_none());
+        }
     }
 
     #[test]
