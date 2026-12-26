@@ -332,8 +332,10 @@ pub(crate) fn get_href_data(href: &str, state: &converter::State) -> Option<Imag
 /// Checks that file has a PNG, a GIF, a JPEG or a WebP magic bytes.
 /// Or an SVG(Z) extension.
 fn get_image_file_format(path: &std::path::Path, data: &[u8]) -> Option<ImageFormat> {
-    let ext = path.extension().and_then(|e| e.to_str())?.to_lowercase();
-    if ext == "svg" || ext == "svgz" {
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg") || ext.eq_ignore_ascii_case("svgz"))
+    {
         return Some(ImageFormat::SVG);
     }
 
@@ -372,5 +374,23 @@ fn fit_view_box(size: Size, rect: NonZeroRect, aspect: AspectRatio) -> Size {
         size.expand_to(s)
     } else {
         size.scale_to(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn detect_raster_images_without_a_file_extension() {
+        let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR";
+        let path = Path::new("assets/logo");
+        assert_eq!(get_image_file_format(path, png), Some(ImageFormat::PNG));
+        assert_eq!(get_image_file_format(path, b"unknown"), None);
+        assert_eq!(
+            get_image_file_format(Path::new("logo.SvG"), b"<svg/>"),
+            Some(ImageFormat::SVG)
+        );
     }
 }
