@@ -377,7 +377,9 @@ impl PathBuilderExt for tiny_skia_path::PathBuilder {
 
         match kurbo::Arc::from_svg_arc(&svg_arc) {
             Some(arc) => {
-                arc.to_cubic_beziers(0.1, |p1, p2, p| {
+                // The number of curves grows with the ratio of radius and tolerance.
+                let tolerance = (arc.radii.hypot() * 1e-9).max(0.1);
+                arc.to_cubic_beziers(tolerance, |p1, p2, p| {
                     self.cubic_to(
                         p1.x as f32,
                         p1.y as f32,

@@ -1,36 +1,7 @@
 // Copyright 2018 the SVG Types Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use crate::Stream;
-
-/// List of possible [`ViewBox`] parsing errors.
-#[derive(Clone, Copy, Debug)]
-pub enum ViewBoxError {
-    /// One of the numbers is invalid.
-    InvalidNumber,
-
-    /// `ViewBox` has a negative or zero size.
-    InvalidSize,
-}
-
-impl core::fmt::Display for ViewBoxError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match *self {
-            Self::InvalidNumber => {
-                write!(f, "viewBox contains an invalid number")
-            }
-            Self::InvalidSize => {
-                write!(f, "viewBox has a negative or zero size")
-            }
-        }
-    }
-}
-
-impl core::error::Error for ViewBoxError {
-    fn description(&self) -> &str {
-        "a viewBox parsing error"
-    }
-}
+use crate::{Error, Stream};
 
 /// Representation of the [`<viewBox>`] type.
 ///
@@ -52,31 +23,21 @@ impl ViewBox {
 }
 
 impl core::str::FromStr for ViewBox {
-    type Err = ViewBoxError;
+    type Err = Error;
 
-    fn from_str(text: &str) -> Result<Self, ViewBoxError> {
-        let mut s = Stream::from(text);
+    fn from_str(text: &str) -> Result<Self, Error> {
+        Stream::parse_all(text, |s| {
+            let x = s.parse_list_number()?;
+            let y = s.parse_list_number()?;
+            let w = s.parse_list_number()?;
+            let h = s.parse_number()?;
 
-        let x = s
-            .parse_list_number()
-            .map_err(|_| ViewBoxError::InvalidNumber)?;
-        let y = s
-            .parse_list_number()
-            .map_err(|_| ViewBoxError::InvalidNumber)?;
-        let w = s
-            .parse_list_number()
-            .map_err(|_| ViewBoxError::InvalidNumber)?;
-        let h = s.parse_number().map_err(|_| ViewBoxError::InvalidNumber)?;
-        s.skip_spaces();
-        if !s.at_end() {
-            return Err(ViewBoxError::InvalidNumber);
-        }
+            if w <= 0.0 || h <= 0.0 {
+                return Err(Error::InvalidValue);
+            }
 
-        if w <= 0.0 || h <= 0.0 {
-            return Err(ViewBoxError::InvalidSize);
-        }
-
-        Ok(Self::new(x, y, w, h))
+            Ok(Self::new(x, y, w, h))
+        })
     }
 }
 
@@ -84,7 +45,6 @@ impl core::str::FromStr for ViewBox {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::ToString;
     use core::str::FromStr;
 
     macro_rules! test {
@@ -99,25 +59,25 @@ mod tests {
 
     test!(parse_1, "-20 30 100 500", ViewBox::new(-20.0, 30.0, 100.0, 500.0));
 
+    test!(parse_2, "0, 0, 20, 30 \t\n", ViewBox::new(0.0, 0.0, 20.0, 30.0));
+
     macro_rules! test_err {
         ($name:ident, $text:expr, $result:expr) => (
             #[test]
             fn $name() {
-                assert_eq!(ViewBox::from_str($text).unwrap_err().to_string(), $result);
+                assert_eq!(ViewBox::from_str($text).unwrap_err(), $result);
             }
         )
     }
 
-    test_err!(parse_err_1, "qwe", "viewBox contains an invalid number");
-    test_err!(parse_err_2, "10 20 30 0", "viewBox has a negative or zero size");
-    test_err!(parse_err_3, "10 20 0 40", "viewBox has a negative or zero size");
-    test_err!(parse_err_4, "10 20 0 0", "viewBox has a negative or zero size");
-    test_err!(parse_err_5, "10 20 -30 0", "viewBox has a negative or zero size");
-    test_err!(parse_err_6, "10 20 30 -40", "viewBox has a negative or zero size");
-    test_err!(parse_err_7, "10 20 -30 -40", "viewBox has a negative or zero size");
-
-    test!(parse_2, "0, 0, 20, 30 \t\n", ViewBox::new(0.0, 0.0, 20.0, 30.0));
-    test_err!(parse_err_8, "0 0 20 30 40", "viewBox contains an invalid number");
-    test_err!(parse_err_9, "0 0 20 30px", "viewBox contains an invalid number");
-    test_err!(parse_err_10, "0 0 20 30,", "viewBox contains an invalid number");
+    test_err!(parse_err_1, "qwe", Error::InvalidNumber(0));
+    test_err!(parse_err_2, "10 20 30 0", Error::InvalidValue);
+    test_err!(parse_err_3, "10 20 0 40", Error::InvalidValue);
+    test_err!(parse_err_4, "10 20 0 0", Error::InvalidValue);
+    test_err!(parse_err_5, "10 20 -30 0", Error::InvalidValue);
+    test_err!(parse_err_6, "10 20 30 -40", Error::InvalidValue);
+    test_err!(parse_err_7, "10 20 -30 -40", Error::InvalidValue);
+    test_err!(parse_err_8, "10 20 30 40 50", Error::UnexpectedData(12));
+    test_err!(parse_err_9, "10 20 30 40,", Error::UnexpectedData(11));
+    test_err!(parse_err_10, "0 0 20 30px", Error::UnexpectedData(9));
 }
