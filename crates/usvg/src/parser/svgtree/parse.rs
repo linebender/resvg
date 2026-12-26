@@ -804,7 +804,7 @@ impl CycleSearch {
             // Resolves to `node` until the chain is done, which also ends an `xlink:href` cycle.
             self.templates.insert(current.id, node.id);
             self.chain.push(current.id);
-            match current.node_attribute(AId::Href) {
+            match current.try_attribute::<SvgNode>(AId::Href) {
                 Some(link) if link.tag_name() == node.tag_name() => current = link,
                 _ => break node,
             }
@@ -842,7 +842,7 @@ fn references<'a, 'input: 'a>(node: SvgNode<'a, 'input>) -> Vec<Reference<'a, 'i
         Some(EId::Filter) => {
             for child in node.descendants() {
                 if child.tag_name() == Some(EId::FeImage) {
-                    if let Some(link) = child.node_attribute(AId::Href) {
+                    if let Some(link) = child.try_attribute::<SvgNode>(AId::Href) {
                         if link.tag_name().is_some_and(|tag| {
                             tag.is_graphic() || matches!(tag, EId::G | EId::Switch | EId::Svg)
                         }) {
@@ -962,7 +962,7 @@ fn push_link<'a, 'input: 'a>(
     tag_name: EId,
     references: &mut Vec<Reference<'a, 'input>>,
 ) {
-    if let Some(link) = node.node_attribute(aid) {
+    if let Some(link) = node.try_attribute::<SvgNode>(aid) {
         if link.tag_name() == Some(tag_name) {
             references.push((node, aid, link));
         }
