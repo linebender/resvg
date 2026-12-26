@@ -178,6 +178,7 @@ impl<'a> FontShorthand<'a> {
                     | "large"
                     | "x-large"
                     | "xx-large"
+                    | "xxx-large"
                     | "larger"
                     | "smaller"
             ) {
@@ -408,8 +409,8 @@ mod tests {
         FontShorthand::new(Some("oblique"), None, None, Some("condensed"), "12pt", "\"Helvetica Neue\", serif"));
     font_shorthand!(font_shorthand_7, "italic 500 2em sans-serif, 'Noto Sans'",
         FontShorthand::new(Some("italic"), None, Some("500"), None, "2em", "sans-serif, 'Noto Sans'"));
-    font_shorthand!(font_shorthand_8, "xx-large 'Noto Sans'",
-        FontShorthand::new(None, None, None, None, "xx-large", "'Noto Sans'"));
+    font_shorthand!(font_shorthand_8, "xxx-large 'Noto Sans'",
+        FontShorthand::new(None, None, None, None, "xxx-large", "'Noto Sans'"));
     font_shorthand!(font_shorthand_9, "small-caps normal normal italic xx-small Times",
         FontShorthand::new(Some("italic"), Some("small-caps"), None, None, "xx-small", "Times"));
     font_shorthand!(font_shorthand_numeric_weight, "350 italic 12px serif",
