@@ -96,12 +96,13 @@ fn parse<'input>(
 
     parse_xml_node_children(
         xml.root(),
-        xml.root(),
         doc.root().id,
         &style_sheet,
         false,
-        0,
-        max_depth,
+        &mut Ancestors {
+            ids: Vec::new(),
+            max_depth,
+        },
         &mut doc,
         &id_map,
     )?;
@@ -141,26 +142,43 @@ pub(crate) fn parse_tag_name(node: roxmltree::Node) -> Option<EId> {
     EId::from_str(node.tag_name().name())
 }
 
+/// The XML ancestors of the current element, where the parent of a referenced element is the `use`.
+pub(super) struct Ancestors {
+    ids: Vec<roxmltree::NodeId>,
+    max_depth: u32,
+}
+
+impl Ancestors {
+    pub(super) fn push(&mut self, node: roxmltree::Node) -> Result<(), Error> {
+        if self.ids.len() > self.max_depth as usize {
+            return Err(Error::NodesLimitReached);
+        }
+
+        self.ids.push(node.id());
+        Ok(())
+    }
+
+    pub(super) fn pop(&mut self) {
+        self.ids.pop();
+    }
+}
+
 fn parse_xml_node_children<'input>(
     parent: roxmltree::Node<'_, 'input>,
-    origin: roxmltree::Node,
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
     ignore_ids: bool,
-    depth: u32,
-    max_depth: u32,
+    ancestors: &mut Ancestors,
     doc: &mut Document<'input>,
     id_map: &HashMap<&str, roxmltree::Node<'_, 'input>>,
 ) -> Result<(), Error> {
     for node in parent.children() {
         parse_xml_node(
             node,
-            origin,
             parent_id,
             style_sheet,
             ignore_ids,
-            depth,
-            max_depth,
+            ancestors,
             doc,
             id_map,
         )?;
@@ -171,19 +189,13 @@ fn parse_xml_node_children<'input>(
 
 fn parse_xml_node<'input>(
     node: roxmltree::Node<'_, 'input>,
-    origin: roxmltree::Node,
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
     ignore_ids: bool,
-    depth: u32,
-    max_depth: u32,
+    ancestors: &mut Ancestors,
     doc: &mut Document<'input>,
     id_map: &HashMap<&str, roxmltree::Node<'_, 'input>>,
 ) -> Result<(), Error> {
-    if depth > max_depth {
-        return Err(Error::NodesLimitReached);
-    }
-
     let mut tag_name = match parse_tag_name(node) {
         Some(id) => id,
         None => return Ok(()),
@@ -199,34 +211,26 @@ fn parse_xml_node<'input>(
         tag_name = EId::G;
     }
 
+    ancestors.push(node)?;
     let node_id = parse_svg_element(node, parent_id, tag_name, style_sheet, ignore_ids, doc)?;
+
     if tag_name == EId::Text {
-        super::text::parse_svg_text_element(node, node_id, style_sheet, doc)?;
+        super::text::parse_svg_text_element(node, node_id, style_sheet, ancestors, doc)?;
     } else if tag_name == EId::Use {
-        parse_svg_use_element(
-            node,
-            origin,
-            node_id,
-            style_sheet,
-            depth + 1,
-            max_depth,
-            doc,
-            id_map,
-        )?;
+        parse_svg_use_element(node, node_id, style_sheet, ancestors, doc, id_map)?;
     } else {
         parse_xml_node_children(
             node,
-            origin,
             node_id,
             style_sheet,
             ignore_ids,
-            depth + 1,
-            max_depth,
+            ancestors,
             doc,
             id_map,
         )?;
     }
 
+    ancestors.pop();
     Ok(())
 }
 
@@ -639,11 +643,9 @@ fn resolve_href<'a, 'input: 'a>(
 
 fn parse_svg_use_element<'input>(
     node: roxmltree::Node<'_, 'input>,
-    origin: roxmltree::Node,
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
-    depth: u32,
-    max_depth: u32,
+    ancestors: &mut Ancestors,
     doc: &mut Document<'input>,
     id_map: &HashMap<&str, roxmltree::Node<'_, 'input>>,
 ) -> Result<(), Error> {
@@ -652,69 +654,20 @@ fn parse_svg_use_element<'input>(
         None => return Ok(()),
     };
 
-    if link == node || link == origin {
-        log::warn!(
-            "Recursive 'use' detected. '{}' will be skipped.",
-            node.attribute((SVG_NS, "id")).unwrap_or_default()
-        );
-        return Ok(());
-    }
-
     // Make sure we're linked to an SVG element.
     if parse_tag_name(link).is_none() {
         return Ok(());
     }
 
-    // Check that none of the linked node's children reference current `use` node
-    // via other `use` node.
-    //
-    // Example:
-    // <g id="g1">
-    //     <use xlink:href="#use1" id="use2"/>
-    // </g>
-    // <use xlink:href="#g1" id="use1"/>
-    //
-    // `use2` should be removed.
-    //
-    // Also, child should not reference its parent:
-    // <g id="g1">
-    //     <use xlink:href="#g1" id="use1"/>
-    // </g>
-    //
-    // `use1` should be removed.
-    let mut is_recursive = false;
-    for link_child in link
-        .descendants()
-        .skip(1)
-        .filter(|n| n.has_tag_name((SVG_NS, "use")))
-    {
-        if let Some(link2) = resolve_href(link_child, id_map) {
-            if link2 == node || link2 == link {
-                is_recursive = true;
-                break;
-            }
-        }
-    }
-
-    if is_recursive {
+    if ancestors.ids.contains(&link.id()) {
         log::warn!(
             "Recursive 'use' detected. '{}' will be skipped.",
-            node.attribute((SVG_NS, "id")).unwrap_or_default()
+            node.attribute("id").unwrap_or_default()
         );
         return Ok(());
     }
 
-    parse_xml_node(
-        link,
-        node,
-        parent_id,
-        style_sheet,
-        true,
-        depth + 1,
-        max_depth,
-        doc,
-        id_map,
-    )
+    parse_xml_node(link, parent_id, style_sheet, true, ancestors, doc, id_map)
 }
 
 /// The child text content of each CSS `style` element.
