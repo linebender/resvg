@@ -1,7 +1,7 @@
 // Copyright 2022 the SVG Types Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use crate::stream::Stream;
+use crate::Error;
 
 /// [`paint-order`] property variants.
 ///
@@ -46,40 +46,29 @@ impl From<[PaintOrderKind; 3]> for PaintOrder {
 }
 
 impl core::str::FromStr for PaintOrder {
-    type Err = ();
+    type Err = Error;
 
-    /// Parses `PaintOrder` from a string.
-    ///
-    /// Never returns an error and fallbacks to the default value instead.
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
+    fn from_str(text: &str) -> Result<Self, Error> {
         let mut order = Self::default().order;
 
-        let mut s = Stream::from(text);
-        let mut count = 0;
-        while !s.at_end() && count < 3 {
-            s.skip_spaces();
-            let name = s.consume_ascii_ident();
-            s.skip_spaces();
-            let name = match name {
-                // `normal` is the special value that should short-circuit.
-                "normal" => return Ok(Self::default()),
+        match text.trim() {
+            "normal" => return Ok(Self { order }),
+            "" => return Err(Error::InvalidValue),
+            _ => {}
+        }
+
+        for (i, keyword) in text.split_ascii_whitespace().enumerate() {
+            let kind = match keyword {
                 "fill" => PaintOrderKind::Fill,
                 "stroke" => PaintOrderKind::Stroke,
                 "markers" => PaintOrderKind::Markers,
-                _ => return Ok(Self::default()),
+                _ => return Err(Error::InvalidValue),
             };
 
-            let Some(index) = order[count..].iter().position(|v| *v == name) else {
-                return Ok(Self::default());
-            };
-            order[count..=count + index].rotate_right(1);
-            count += 1;
-        }
-
-        s.skip_spaces();
-        if !s.at_end() {
-            // Any trailing data is an error.
-            return Ok(Self::default());
+            let index = (i..3)
+                .find(|index| order[*index] == kind)
+                .ok_or(Error::InvalidValue)?;
+            order[i..=index].rotate_right(1);
         }
 
         Ok(Self { order })
@@ -99,22 +88,22 @@ mod tests {
 
     #[test]
     fn parse_2() {
-        assert_eq!(PaintOrder::from_str("qwe").unwrap(), PaintOrder::default());
+        assert_eq!(PaintOrder::from_str("qwe"), Err(Error::InvalidValue));
     }
 
     #[test]
     fn parse_3() {
-        assert_eq!(PaintOrder::from_str("").unwrap(), PaintOrder::default());
+        assert_eq!(PaintOrder::from_str(""), Err(Error::InvalidValue));
     }
 
     #[test]
     fn parse_4() {
-        assert_eq!(PaintOrder::from_str("stroke qwe").unwrap(), PaintOrder::default());
+        assert_eq!(PaintOrder::from_str("stroke qwe"), Err(Error::InvalidValue));
     }
 
     #[test]
     fn parse_5() {
-        assert_eq!(PaintOrder::from_str("stroke stroke").unwrap(), PaintOrder::default());
+        assert_eq!(PaintOrder::from_str("stroke stroke"), Err(Error::InvalidValue));
     }
 
     #[test]
@@ -154,12 +143,12 @@ mod tests {
 
     #[test]
     fn parse_11() {
-        assert_eq!(PaintOrder::from_str("stroke stroke stroke stroke").unwrap(), PaintOrder::default());
+        assert_eq!(PaintOrder::from_str("stroke stroke stroke stroke"), Err(Error::InvalidValue));
     }
 
     #[test]
     fn parse_12() {
-        assert_eq!(PaintOrder::from_str("stroke stroke markers").unwrap(), PaintOrder::default());
+        assert_eq!(PaintOrder::from_str("stroke stroke markers"), Err(Error::InvalidValue));
     }
 
     #[test]
