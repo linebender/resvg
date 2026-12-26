@@ -17,6 +17,24 @@ fn gradient_stop_offset_overflowing_f32() {
 }
 
 #[test]
+fn required_features_accepts_whitespace_between_supported_features() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>
+        <switch>
+            <rect id='empty' requiredFeatures='   ' width='1' height='1'/>
+            <rect id='unknown' requiredFeatures='http://www.w3.org/TR/SVG11/feature#Shape  unknown'
+                  width='2' height='2'/>
+            <rect id='supported' requiredFeatures=' http://www.w3.org/TR/SVG11/feature#Shape
+                  http://www.w3.org/TR/SVG11/feature#Structure ' width='3' height='3'/>
+            <rect id='fallback' width='4' height='4'/>
+        </switch>
+    </svg>";
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+    assert!(tree.node_by_id("supported").is_some());
+    assert!(tree.node_by_id("fallback").is_none());
+}
+
+#[test]
 fn clippath_with_invalid_child() {
     let svg = "
     <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'>
