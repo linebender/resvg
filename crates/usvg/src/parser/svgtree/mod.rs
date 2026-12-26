@@ -1001,9 +1001,7 @@ impl<'a, 'input: 'a> FromValue<'a, 'input> for svgtypes::PaintOrder {
 
 impl<'a, 'input: 'a> FromValue<'a, 'input> for svgtypes::Color {
     fn parse(node: SvgNode, aid: AId, value: &str) -> Option<Self> {
-        // TODO: Let svgtypes parse `currentColor` as part of a `<color>` type that `Paint` and
-        // `drop-shadow()` can share, instead of matching the keyword in several places.
-        if value != "currentColor" {
+        if !value.trim().eq_ignore_ascii_case("currentColor") {
             return Self::from_str(value).ok();
         }
 

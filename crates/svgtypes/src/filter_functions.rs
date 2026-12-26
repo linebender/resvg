@@ -154,13 +154,24 @@ impl<'a> FilterValueListParser<'a> {
 
 #[inline(never)]
 fn parse_drop_shadow_func<'a>(s: &mut Stream<'a>) -> Result<FilterValue<'a>, Error> {
+    let eat_current_color = |s: &mut Stream<'_>| {
+        let start = *s;
+        let is_current_color = s.consume_ascii_ident().eq_ignore_ascii_case("currentColor");
+
+        if !is_current_color {
+            *s = start;
+        }
+
+        is_current_color
+    };
+
     // Color can be set before and after lengths.
     let mut color = None;
     let mut is_current_color = false;
     if let Some(c) = s.try_parse_color() {
         color = Some(c);
         s.skip_spaces();
-    } else if s.eat("currentColor") {
+    } else if eat_current_color(s) {
         is_current_color = true;
         s.skip_spaces();
     }
@@ -184,7 +195,7 @@ fn parse_drop_shadow_func<'a>(s: &mut Stream<'a>) -> Result<FilterValue<'a>, Err
             color = Some(c);
             s.skip_spaces();
         } else {
-            s.eat("currentColor");
+            eat_current_color(s);
         }
     }
 
@@ -385,7 +396,7 @@ mod tests {
 
     #[test]
     fn drop_shadow_curr_color_first() {
-        let mut parser = FilterValueListParser::from("drop-shadow(currentColor 2 3)");
+        let mut parser = FilterValueListParser::from("drop-shadow(currentcolor 2 3)");
         assert_eq!(parser.next().unwrap().unwrap(), FilterValue::DropShadow {
             color: None,
             dx: Length::new_number(2.0),
