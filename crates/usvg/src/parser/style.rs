@@ -205,87 +205,57 @@ fn convert_paint(
         }
     };
 
-    match paint {
-        svgtypes::Paint::None => None,
-        svgtypes::Paint::Inherit => None, // already resolved by svgtree
-        svgtypes::Paint::ContextFill => state
-            .context_element
-            .clone()
-            .and_then(|(f, _)| f)
-            .map(|f| (f.paint, f.context_element)),
-        svgtypes::Paint::ContextStroke => state
-            .context_element
-            .clone()
-            .and_then(|(_, s)| s)
-            .map(|s| (s.paint, s.context_element)),
-        svgtypes::Paint::CurrentColor => {
-            let svg_color: svgtypes::Color = node
-                .find_attribute(AId::Color)
-                .unwrap_or_else(svgtypes::Color::black);
-            let (color, alpha) = svg_color.split_alpha();
-            *opacity = alpha;
-            Some((Paint::Color(color), None))
+    let color = match paint {
+        svgtypes::Paint::None => return None,
+        svgtypes::Paint::Inherit => return None, // already resolved by svgtree
+        svgtypes::Paint::ContextFill => {
+            let (fill, _) = state.context_element.clone()?;
+            return fill.map(|f| (f.paint, f.context_element));
         }
-        svgtypes::Paint::Color(svg_color) => {
-            let (color, alpha) = svg_color.split_alpha();
-            *opacity = alpha;
-            Some((Paint::Color(color), None))
+        svgtypes::Paint::ContextStroke => {
+            let (_, stroke) = state.context_element.clone()?;
+            return stroke.map(|s| (s.paint, s.context_element));
         }
-        svgtypes::Paint::FuncIRI(func_iri, fallback) => {
-            if let Some(link) = node.document().element_by_id(func_iri) {
+        svgtypes::Paint::CurrentColor => node.current_color(),
+        svgtypes::Paint::Color(color) => color,
+        svgtypes::Paint::FuncIRI(id, fallback) => {
+            if let Some(link) = node.document().element_by_id(id) {
                 let tag_name = link.tag_name().unwrap();
-                if tag_name.is_paint_server() {
-                    match paint_server::convert(link, state, cache) {
-                        Some(paint_server::ServerOrColor::Server(paint)) => {
-                            // We can use a paint server node with ObjectBoundingBox units
-                            // for painting only when the shape itself has a bbox.
-                            //
-                            // See SVG spec 7.11 for details.
 
-                            if !has_bbox && paint.units() == Units::ObjectBoundingBox {
-                                from_fallback(node, fallback, opacity).map(|p| (p, None))
-                            } else {
-                                Some((paint, None))
-                            }
-                        }
-                        Some(paint_server::ServerOrColor::Color { color, opacity: so }) => {
-                            *opacity = so;
-                            Some((Paint::Color(color), None))
-                        }
-                        None => from_fallback(node, fallback, opacity).map(|p| (p, None)),
-                    }
-                } else {
+                if !tag_name.is_paint_server() {
                     log::warn!("'{}' cannot be used to {} a shape.", tag_name, aid);
-                    None
+                    return None;
                 }
-            } else {
-                from_fallback(node, fallback, opacity).map(|p| (p, None))
+
+                match paint_server::convert(link, state, cache) {
+                    // We can use a paint server node with ObjectBoundingBox units
+                    // for painting only when the shape itself has a bbox.
+                    //
+                    // See SVG spec 7.11 for details.
+                    Some(paint_server::ServerOrColor::Server(paint))
+                        if has_bbox || paint.units() != Units::ObjectBoundingBox =>
+                    {
+                        return Some((paint, None));
+                    }
+                    Some(paint_server::ServerOrColor::Color { color, opacity: so }) => {
+                        *opacity = so;
+                        return Some((Paint::Color(color), None));
+                    }
+                    _ => {}
+                }
+            }
+
+            match fallback? {
+                svgtypes::PaintFallback::None => return None,
+                svgtypes::PaintFallback::CurrentColor => node.current_color(),
+                svgtypes::PaintFallback::Color(color) => color,
             }
         }
-    }
-}
+    };
 
-fn from_fallback(
-    node: SvgNode,
-    fallback: Option<svgtypes::PaintFallback>,
-    opacity: &mut Opacity,
-) -> Option<Paint> {
-    match fallback? {
-        svgtypes::PaintFallback::None => None,
-        svgtypes::PaintFallback::CurrentColor => {
-            let svg_color: svgtypes::Color = node
-                .find_attribute(AId::Color)
-                .unwrap_or_else(svgtypes::Color::black);
-            let (color, alpha) = svg_color.split_alpha();
-            *opacity = alpha;
-            Some(Paint::Color(color))
-        }
-        svgtypes::PaintFallback::Color(svg_color) => {
-            let (color, alpha) = svg_color.split_alpha();
-            *opacity = alpha;
-            Some(Paint::Color(color))
-        }
-    }
+    let (color, alpha) = color.split_alpha();
+    *opacity = alpha;
+    Some((Paint::Color(color), None))
 }
 
 // Prepare the 'stroke-dasharray' according to:

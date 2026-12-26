@@ -72,10 +72,7 @@ pub(crate) fn convert(
                 dx: convert_user_length(dx, node, AId::Dx, state),
                 dy: convert_user_length(dy, node, AId::Dy, state),
                 std_dev: convert_user_length(std_dev, node, AId::Dx, state),
-                color: convert_color(color.unwrap_or_else(|| {
-                    node.find_attribute(AId::Color)
-                        .unwrap_or_else(svgtypes::Color::black)
-                })),
+                color: convert_color(color.unwrap_or_else(|| node.current_color())),
             },
             svgtypes::FilterValue::Brightness(amount) => FilterFunction::Brightness(amount as f32),
             svgtypes::FilterValue::Contrast(amount) => FilterFunction::Contrast(amount as f32),
