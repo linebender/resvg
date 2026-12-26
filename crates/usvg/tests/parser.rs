@@ -900,6 +900,20 @@ fn markers_do_not_extend_bounding_boxes() {
 }
 
 #[test]
+fn invalid_stroke_dasharray_is_ignored() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <rect width='9' height='9' stroke='red' stroke-dasharray='5 3 foo'/>\
+    </svg>";
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+
+    let usvg::Node::Path(path) = &tree.root().children()[0] else {
+        unreachable!()
+    };
+    assert_eq!(path.stroke().unwrap().dasharray(), None);
+}
+
+#[test]
 fn effect_regions_out_of_range() {
     for svg in [
         "<pattern id='a' width='1e-30' height='1e-30'><path d='M 0 0 h 1 v 1'/></pattern>

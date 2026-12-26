@@ -75,16 +75,14 @@ pub(crate) fn convert_user_length(
 
 #[inline(never)]
 pub(crate) fn convert_list(node: SvgNode, aid: AId, state: &converter::State) -> Option<Vec<f32>> {
-    if let Some(text) = node.attribute::<&str>(aid) {
-        let mut num_list = Vec::new();
-        for length in svgtypes::LengthListParser::from(text).flatten() {
-            num_list.push(convert_user_length(length, node, aid, state));
-        }
+    let lengths = node.attribute::<Vec<Length>>(aid)?;
 
-        Some(num_list)
-    } else {
-        None
-    }
+    Some(
+        lengths
+            .into_iter()
+            .map(|length| convert_user_length(length, node, aid, state))
+            .collect(),
+    )
 }
 
 fn convert_percent(length: Length, base: f32) -> f32 {
