@@ -1025,12 +1025,6 @@ impl<'a, 'input: 'a> FromValue<'a, 'input> for svgtypes::Angle {
     }
 }
 
-impl<'a, 'input: 'a> FromValue<'a, 'input> for svgtypes::EnableBackground {
-    fn parse(_: SvgNode, _: AId, value: &str) -> Option<Self> {
-        Self::from_str(value).ok()
-    }
-}
-
 impl<'a, 'input: 'a> FromValue<'a, 'input> for svgtypes::Paint<'a> {
     fn parse(_: SvgNode, _: AId, value: &'a str) -> Option<Self> {
         Self::from_str(value).ok()

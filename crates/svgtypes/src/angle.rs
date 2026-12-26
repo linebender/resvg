@@ -47,14 +47,7 @@ impl core::str::FromStr for Angle {
 
     #[inline]
     fn from_str(text: &str) -> Result<Self, Error> {
-        let mut s = Stream::from(text);
-        let l = s.parse_angle()?;
-
-        if !s.at_end() {
-            return Err(Error::UnexpectedData(s.calc_char_pos()));
-        }
-
-        Ok(Self::new(l.number, l.unit))
+        Stream::parse_all(text, Stream::parse_angle)
     }
 }
 
@@ -67,43 +60,21 @@ impl Stream<'_> {
     ///
     /// - Suffix must be lowercase, otherwise it will be an error.
     pub fn parse_angle(&mut self) -> Result<Angle, Error> {
-        self.skip_spaces();
-
         let n = self.parse_number()?;
-
-        if self.at_end() {
-            return Ok(Angle::new(n, AngleUnit::Degrees));
-        }
-
-        let u = if self.starts_with(b"deg") {
-            self.advance(3);
-            AngleUnit::Degrees
-        } else if self.starts_with(b"grad") {
-            self.advance(4);
-            AngleUnit::Gradians
-        } else if self.starts_with(b"rad") {
-            self.advance(3);
-            AngleUnit::Radians
-        } else if self.starts_with(b"turn") {
-            self.advance(4);
-            AngleUnit::Turns
-        } else {
-            AngleUnit::Degrees
-        };
-
-        Ok(Angle::new(n, u))
+        let unit = self.parse_angle_unit().unwrap_or(AngleUnit::Degrees);
+        Ok(Angle::new(n, unit))
     }
 
-    /// Parses angle from a list of numbers.
-    pub fn parse_list_angle(&mut self) -> Result<Angle, Error> {
-        if self.at_end() {
-            return Err(Error::UnexpectedEndOfStream);
-        }
+    pub fn parse_angle_unit(&mut self) -> Option<AngleUnit> {
+        const UNITS: [(&str, AngleUnit); 4] = [
+            ("deg", AngleUnit::Degrees),
+            ("grad", AngleUnit::Gradians),
+            ("rad", AngleUnit::Radians),
+            ("turn", AngleUnit::Turns),
+        ];
 
-        let a = self.parse_angle()?;
-        self.skip_spaces();
-        self.parse_list_separator();
-        Ok(a)
+        let (_, unit) = UNITS.iter().find(|(name, _)| self.eat(name))?;
+        Some(*unit)
     }
 }
 
@@ -111,7 +82,6 @@ impl Stream<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::ToString;
     use core::str::FromStr;
 
     macro_rules! test_p {
@@ -128,18 +98,17 @@ mod tests {
     test_p!(parse_3,  "1grad", Angle::new(1.0, AngleUnit::Gradians));
     test_p!(parse_4,  "1rad", Angle::new(1.0, AngleUnit::Radians));
     test_p!(parse_5,  "1turn", Angle::new(1.0, AngleUnit::Turns));
+    test_p!(trailing_space,  "1turn ", Angle::new(1.0, AngleUnit::Turns));
 
     #[test]
     fn err_1() {
         let mut s = Stream::from("1q");
         assert_eq!(s.parse_angle().unwrap(), Angle::new(1.0, AngleUnit::Degrees));
-        assert_eq!(s.parse_angle().unwrap_err().to_string(),
-                   "invalid number at position 2");
+        assert_eq!(s.parse_angle().unwrap_err(), Error::InvalidNumber(1));
     }
 
     #[test]
     fn err_2() {
-        assert_eq!(Angle::from_str("1degq").unwrap_err().to_string(),
-                   "unexpected data at position 5");
+        assert_eq!(Angle::from_str("1degq").unwrap_err(), Error::UnexpectedData(4));
     }
 }

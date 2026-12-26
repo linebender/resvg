@@ -1,0 +1,18 @@
+<svg id="svg1" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"
+     xmlns:xlink="http://www.w3.org/1999/xlink">
+    <title>Indirect recursive (4)</title>
+    <desc>Only the innermost `use` of each group is skipped.</desc>
+
+    <g id="g1">
+        <use id="use1" x="40" xlink:href="#g2"/>
+    </g>
+    <g id="g2">
+        <use id="use2" x="40" xlink:href="#g3"/>
+    </g>
+    <g id="g3">
+        <use id="use3" x="40" xlink:href="#g1"/>
+        <rect id="rect1" x="40" y="40" width="30" height="120" fill="green"/>
+    </g>
+
+    <rect id="frame" x="1" y="1" width="198" height="198" fill="none" stroke="black"/>
+</svg>

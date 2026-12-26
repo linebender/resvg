@@ -765,16 +765,27 @@ fn max_depth_counts_use_instances() {
     </svg>";
     let with_use = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'>\
         <defs><rect id='r' width='1' height='1'/></defs>\
-        <use xlink:href='#r'/>\
+        <g><use xlink:href='#r'/></g>\
     </svg>";
 
     assert!(parse_with_max_depth(without_use, 2).is_ok());
+    assert!(parse_with_max_depth(with_use, 3).is_ok());
     assert!(matches!(
         parse_with_max_depth(with_use, 2),
         Err(usvg::Error::ParsingFailed(
             roxmltree::Error::NodesLimitReached
         ))
     ));
+}
+
+#[test]
+fn max_depth_applies_to_text() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>\
+        <text><tspan><tspan>Text</tspan></tspan></text>\
+    </svg>";
+
+    assert!(parse_with_max_depth(svg, 3).is_ok());
+    assert!(parse_with_max_depth(svg, 2).is_err());
 }
 
 #[test]
@@ -886,6 +897,57 @@ fn markers_do_not_extend_bounding_boxes() {
         group.abs_stroke_bounding_box(),
         path.abs_stroke_bounding_box()
     );
+}
+
+#[test]
+fn effect_regions_out_of_range() {
+    for svg in [
+        "<pattern id='a' width='1e-30' height='1e-30'><path d='M 0 0 h 1 v 1'/></pattern>
+        <rect width='1e-30' height='1e-30' fill='url(#a)'/>",
+        "<mask id='a' width='1e-30' height='1e-30'><path d='M 0 0 h 1 v 1'/></mask>
+        <rect width='1e-30' height='1e-30' mask='url(#a)'/>",
+        "<filter id='a' width='1e30' height='1e30'><feFlood/></filter>
+        <rect width='1e30' height='1e30' filter='url(#a)'/>",
+        "<rect width='2e38' height='2e38' filter='blur(1)'/>",
+    ] {
+        let svg = format!("<svg xmlns='http://www.w3.org/2000/svg'>{svg}</svg>");
+        let opt = usvg::Options::default();
+        usvg::Tree::from_str(&svg, &opt, &usvg::Resolvers::default()).unwrap();
+    }
+}
+
+#[test]
+fn huge_circle_has_few_curves() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'><circle r='1e30'/></svg>";
+    let opt = usvg::Options::default();
+    let tree = usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default()).unwrap();
+
+    let usvg::Node::Path(path) = &tree.root().children()[0] else {
+        unreachable!()
+    };
+    assert!(path.data().len() < 200);
+}
+
+#[cfg(feature = "fontdb")]
+#[test]
+fn text_on_path_with_huge_scale() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>
+        <path id='path1' d='M 20 100 C 60 40 140 160 180 100'/>
+        <text id='text1' transform='scale(1e20)' font-family='Noto Sans'>
+            <textPath href='#path1'>Some text</textPath>
+        </text>
+    </svg>";
+
+    let mut fontdb = usvg::fontdb::Database::new();
+    fontdb.load_font_data(std::fs::read("../resvg/tests/fonts/NotoSans-Regular.ttf").unwrap());
+    let font_resolver = usvg::FontdbResolver::new(move || fontdb);
+    let resolvers = usvg::Resolvers {
+        font: &font_resolver,
+        ..usvg::Resolvers::default()
+    };
+
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).unwrap();
+    assert!(tree.node_by_id("text1").is_some());
 }
 
 #[test]
