@@ -949,3 +949,21 @@ fn text_on_path_with_huge_scale() {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).unwrap();
     assert!(tree.node_by_id("text1").is_some());
 }
+
+#[test]
+fn zero_view_box_disables_pattern_without_using_fallback_paint() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'>
+        <defs>
+          <pattern id='source' patternUnits='userSpaceOnUse' width='10' height='10' viewBox='0 0 0 10'>
+            <rect width='10' height='10' fill='blue'/>
+          </pattern>
+        </defs>
+        <rect id='shape' width='20' height='20' fill='url(#source) red' stroke='black'/>
+    </svg>";
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+    let Some(usvg::Node::Path(path)) = tree.node_by_id("shape") else {
+        panic!("expected the stroked rectangle");
+    };
+    assert!(path.fill().is_none_or(|fill| fill.opacity().get() == 0.0));
+}
