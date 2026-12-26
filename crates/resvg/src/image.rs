@@ -1,7 +1,7 @@
 // Copyright 2018 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-pub fn render(
+pub(crate) fn render(
     image: &usvg::Image,
     transform: tiny_skia::Transform,
     pixmap: &mut tiny_skia::PixmapMut,
@@ -13,7 +13,7 @@ pub fn render(
     render_inner(image.kind(), transform, image.rendering_mode(), pixmap);
 }
 
-pub fn render_inner(
+fn render_inner(
     image_kind: &usvg::ImageKind,
     transform: tiny_skia::Transform,
     #[allow(unused_variables)] rendering_mode: usvg::ImageRendering,

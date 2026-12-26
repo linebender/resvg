@@ -3,7 +3,7 @@
 
 use crate::render::Context;
 
-pub fn apply(
+pub(crate) fn apply(
     clip: &usvg::ClipPath,
     transform: tiny_skia::Transform,
     pixmap: &mut tiny_skia::Pixmap,

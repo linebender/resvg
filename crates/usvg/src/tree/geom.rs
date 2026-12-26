@@ -55,7 +55,7 @@ pub(crate) struct ViewBox {
 
 impl ViewBox {
     /// Converts `viewBox` into `Transform`.
-    pub fn to_transform(&self, img_size: Size) -> Transform {
+    pub(crate) fn to_transform(&self, img_size: Size) -> Transform {
         let vr = self.rect;
 
         let sx = img_size.width() / vr.width();
@@ -127,7 +127,7 @@ impl Default for BBox {
 
 impl BBox {
     /// Checks if the bounding box is default, i.e. invalid.
-    pub fn is_default(&self) -> bool {
+    fn is_default(&self) -> bool {
         self.left == f32::MAX
             && self.top == f32::MAX
             && self.right == f32::MIN
@@ -136,7 +136,7 @@ impl BBox {
 
     /// Expand the bounding box to the specified bounds.
     #[must_use]
-    pub fn expand(&self, r: impl Into<Self>) -> Self {
+    pub(crate) fn expand(&self, r: impl Into<Self>) -> Self {
         self.expand_impl(r.into())
     }
 
@@ -150,7 +150,7 @@ impl BBox {
     }
 
     /// Converts a bounding box into [`Rect`].
-    pub fn to_rect(&self) -> Option<Rect> {
+    pub(crate) fn to_rect(&self) -> Option<Rect> {
         if !self.is_default() {
             Rect::from_ltrb(self.left, self.top, self.right, self.bottom)
         } else {
@@ -159,7 +159,7 @@ impl BBox {
     }
 
     /// Converts a bounding box into [`NonZeroRect`].
-    pub fn to_non_zero_rect(&self) -> Option<NonZeroRect> {
+    pub(crate) fn to_non_zero_rect(&self) -> Option<NonZeroRect> {
         if !self.is_default() {
             NonZeroRect::from_ltrb(self.left, self.top, self.right, self.bottom)
         } else {

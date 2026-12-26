@@ -4,7 +4,7 @@
 use filtra::cpu;
 use filtra::types as ft;
 
-pub fn apply(
+pub(crate) fn apply(
     filter: &usvg::filter::Filter,
     ts: tiny_skia::Transform,
     source: &mut tiny_skia::Pixmap,

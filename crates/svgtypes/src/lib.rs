@@ -55,6 +55,7 @@ None.
 
 #![no_std]
 #![forbid(unsafe_code)]
+#![deny(unreachable_pub)]
 #![deny(missing_docs)]
 #![deny(missing_debug_implementations)]
 #![deny(missing_copy_implementations)]

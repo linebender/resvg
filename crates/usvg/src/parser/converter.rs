@@ -15,7 +15,7 @@ use crate::parser::paint_server::process_paint;
 use crate::*;
 
 #[derive(Clone)]
-pub struct State<'a> {
+pub(crate) struct State<'a> {
     pub(crate) parent_clip_path: Option<SvgNode<'a, 'a>>,
     pub(crate) inside_marker: bool,
     /// Stores the resolved fill and stroke of a use node
@@ -23,7 +23,7 @@ pub struct State<'a> {
     pub(crate) context_element: Option<(Option<Fill>, Option<Stroke>)>,
     /// The transform and bounding box of the path element whose markers
     /// are being converted.
-    pub(crate) context_path: Option<(Transform, Option<NonZeroRect>)>,
+    context_path: Option<(Transform, Option<NonZeroRect>)>,
     pub(crate) fe_image_link: bool,
     /// A viewBox of the parent SVG element.
     pub(crate) view_box: NonZeroRect,
@@ -35,16 +35,16 @@ pub struct State<'a> {
     pub(crate) resolvers: &'a Resolvers<'a>,
 }
 
-pub struct Cache<'a> {
+pub(crate) struct Cache<'a> {
     #[cfg(feature = "text")]
     pub(crate) fonts: crate::text::cache::FontCache,
     #[cfg(feature = "text")]
     pub(crate) shaping: crate::text::layout::ShapingContext,
 
-    pub clip_paths: HashMap<String, Arc<ClipPath>>,
-    pub masks: HashMap<String, Arc<Mask>>,
-    pub filters: HashMap<String, Arc<filter::Filter>>,
-    pub paint: HashMap<String, Paint>,
+    pub(crate) clip_paths: HashMap<String, Arc<ClipPath>>,
+    pub(crate) masks: HashMap<String, Arc<Mask>>,
+    pub(crate) filters: HashMap<String, Arc<filter::Filter>>,
+    pub(crate) paint: HashMap<String, Paint>,
 
     /// Generated IDs must not collide with the IDs of this document's elements.
     svg_doc: &'a svgtree::Document<'a>,
@@ -61,7 +61,7 @@ pub struct Cache<'a> {
 }
 
 impl<'a> Cache<'a> {
-    pub(crate) fn new(svg_doc: &'a svgtree::Document<'a>) -> Self {
+    fn new(svg_doc: &'a svgtree::Document<'a>) -> Self {
         Self {
             #[cfg(feature = "text")]
             fonts: crate::text::cache::FontCache::default(),
@@ -184,16 +184,16 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
         )
     }
 
-    pub fn convert_user_length(&self, aid: AId, state: &State, def: Length) -> f32 {
+    pub(crate) fn convert_user_length(&self, aid: AId, state: &State, def: Length) -> f32 {
         self.convert_length(aid, Units::UserSpaceOnUse, state, def)
     }
 
-    pub fn parse_viewbox(&self) -> Option<NonZeroRect> {
+    pub(crate) fn parse_viewbox(&self) -> Option<NonZeroRect> {
         let vb: svgtypes::ViewBox = self.attribute(AId::ViewBox)?;
         NonZeroRect::from_xywh(vb.x as f32, vb.y as f32, vb.w as f32, vb.h as f32)
     }
 
-    pub fn resolve_length(&self, aid: AId, state: &State, def: f32) -> f32 {
+    pub(crate) fn resolve_length(&self, aid: AId, state: &State, def: f32) -> f32 {
         debug_assert!(
             !matches!(aid, AId::BaselineShift | AId::FontSize),
             "{} cannot be resolved via this function",
@@ -209,7 +209,7 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
         def
     }
 
-    pub fn resolve_valid_length(
+    pub(crate) fn resolve_valid_length(
         &self,
         aid: AId,
         state: &State,
@@ -234,7 +234,7 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
         ))
     }
 
-    pub fn has_valid_transform(&self, aid: AId) -> bool {
+    fn has_valid_transform(&self, aid: AId) -> bool {
         // Do not use Node::attribute::<Transform>, because it will always
         // return a valid transform.
 
@@ -259,14 +259,14 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
         ts.is_valid()
     }
 
-    pub fn is_visible_element(&self, opt: &crate::Options) -> bool {
+    pub(crate) fn is_visible_element(&self, opt: &crate::Options) -> bool {
         self.attribute(AId::Display) != Some("none")
             && self.has_valid_transform(AId::Transform)
             && super::switch::is_condition_passed(*self, opt)
     }
 }
 
-pub trait SvgColorExt {
+pub(super) trait SvgColorExt {
     fn split_alpha(self) -> (Color, Opacity);
 }
 
@@ -962,7 +962,7 @@ fn append_single_paint_path(paint_order_kind: PaintOrderKind, path: &Path, paren
     }
 }
 
-pub fn svg_paint_order_to_usvg(order: svgtypes::PaintOrder) -> PaintOrder {
+pub(super) fn svg_paint_order_to_usvg(order: svgtypes::PaintOrder) -> PaintOrder {
     match (order.order[0], order.order[1]) {
         (svgtypes::PaintOrderKind::Stroke, _) => PaintOrder::StrokeAndFill,
         (svgtypes::PaintOrderKind::Markers, svgtypes::PaintOrderKind::Stroke) => {

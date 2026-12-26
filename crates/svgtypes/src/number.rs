@@ -33,7 +33,7 @@ impl Stream<'_> {
     /// # Errors
     ///
     /// Returns only `InvalidNumber`.
-    pub fn parse_number(&mut self) -> Result<f64, Error> {
+    pub(crate) fn parse_number(&mut self) -> Result<f64, Error> {
         self.skip_spaces();
 
         let start = self.pos();
@@ -71,7 +71,7 @@ impl Stream<'_> {
     }
 
     /// Parses number from a list of numbers.
-    pub fn parse_list_number(&mut self) -> Result<f64, Error> {
+    pub(crate) fn parse_list_number(&mut self) -> Result<f64, Error> {
         if self.at_end() {
             return Err(Error::UnexpectedEnd);
         }
