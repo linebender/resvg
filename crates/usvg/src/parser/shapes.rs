@@ -197,12 +197,12 @@ fn resolve_rx_ry(node: SvgNode, state: &converter::State) -> (f32, f32) {
 
     // Remove negative values first.
     if let Some(v) = rx_opt {
-        if v.number.is_sign_negative() {
+        if v.number < 0.0 {
             rx_opt = None;
         }
     }
     if let Some(v) = ry_opt {
-        if v.number.is_sign_negative() {
+        if v.number < 0.0 {
             ry_opt = None;
         }
     }
