@@ -491,18 +491,16 @@ fn convert_font(node: SvgNode, state: &converter::State) -> Font {
     } else {
         ""
     };
-
-    let mut families = parse_font_families(font_families)
-        .ok()
-        .log_none(|| {
-            log::warn!(
-                "Failed to parse {} value: '{}'. Falling back to {}.",
-                AId::FontFamily,
-                font_families,
-                state.opt.font_family
-            );
-        })
-        .unwrap_or_default();
+    let mut families = parse_font_families(font_families).unwrap_or_else(|e| {
+        log::warn!(
+            "Failed to parse {} value: '{}' ({}). Falling back to {}.",
+            AId::FontFamily,
+            font_families,
+            e,
+            state.opt.font_family,
+        );
+        Vec::default()
+    });
 
     if families.is_empty() {
         families.push(FontFamily::Named(state.opt.font_family.clone()));
