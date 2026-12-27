@@ -6,7 +6,7 @@ use std::sync::Arc;
 use svgtypes::{FontFamily, Length, LengthUnit, parse_font_families};
 
 use super::svgtree::{AId, EId, FromValue, SvgNode};
-use super::{OptionLog, converter, shapes, style};
+use super::{converter, shapes, style};
 use crate::*;
 
 impl<'a, 'input: 'a> FromValue<'a, 'input> for TextAnchor {
