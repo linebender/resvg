@@ -124,7 +124,13 @@ fn render_layer(
         // Make sure our filter region is not bigger than 5x the canvas size.
         // This is required mainly to prevent huge filter regions that would tank the performance.
         // It should not affect the final result in any way.
-        crate::geom::fit_to_rect(bbox.to_rect().round_out()?, ctx.max_bbox)?
+        let mut region = bbox.to_rect().round_out()?;
+        // tiny-skia doesn't draw thin strokes on pixmaps smaller than 3px.
+        // Filters keep the pixels outside their region empty.
+        if region.width() < 3 || region.height() < 3 {
+            region = region.make_outset(1, 1)?;
+        }
+        crate::geom::fit_to_rect(region, ctx.max_bbox)?
     };
 
     // Without filters, every pixel of the layer only affects the same pixel of the target,

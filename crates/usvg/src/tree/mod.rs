@@ -1949,7 +1949,7 @@ impl Group {
         })
     }
 
-    fn calculate_layer_bounding_box(&self) -> Option<NonZeroRect> {
+    pub(crate) fn calculate_layer_bounding_box(&self) -> Option<NonZeroRect> {
         // Filter bbox has a higher priority than layers bbox.
         self.filters_bounding_box().or_else(|| {
             let layer_bbox = self.union_of_children(|child| match child {

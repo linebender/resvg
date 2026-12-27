@@ -923,11 +923,26 @@ fn effect_regions_out_of_range() {
         "<filter id='a' width='1e30' height='1e30'><feFlood/></filter>
         <rect width='1e30' height='1e30' filter='url(#a)'/>",
         "<rect width='2e38' height='2e38' filter='blur(1)'/>",
+        "<rect width='1' height='1' filter='blur(2e38)'/>",
     ] {
         let svg = format!("<svg xmlns='http://www.w3.org/2000/svg'>{svg}</svg>");
         let opt = usvg::Options::default();
         usvg::Tree::from_str(&svg, &opt, &usvg::Resolvers::default()).unwrap();
     }
+}
+
+#[test]
+fn filter_function_regions_cover_the_content() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg'>
+        <path d='M 20 50 H 120' stroke='red' stroke-width='10'
+              filter='drop-shadow(50px -20px 5px) invert(1)'/>
+    </svg>";
+    let opt = usvg::Options::default();
+    let tree = usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default()).unwrap();
+
+    let regions: Vec<_> = tree.filters().iter().map(|f| f.rect().to_rect()).collect();
+    let expected = Rect::from_ltrb(5.0, 10.0, 185.0, 70.0).unwrap();
+    assert_eq!(regions, [expected, expected]);
 }
 
 #[test]

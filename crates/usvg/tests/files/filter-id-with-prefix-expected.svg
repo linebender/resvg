@@ -1,12 +1,12 @@
 <svg width="200" height="200" xmlns="http://www.w3.org/2000/svg">
     <defs>
-        <filter id="prefix-filter2" x="-60" y="-60" width="320" height="320" filterUnits="userSpaceOnUse">
+        <filter id="prefix-filter2" x="8" y="8" width="184" height="184" filterUnits="userSpaceOnUse">
             <feGaussianBlur color-interpolation-filters="sRGB" in="SourceGraphic" result="result1" stdDeviation="4 4"/>
         </filter>
-        <filter id="prefix-filter3" x="-60" y="-60" width="320" height="320" filterUnits="userSpaceOnUse">
+        <filter id="prefix-filter3" x="2" y="2" width="196" height="196" filterUnits="userSpaceOnUse">
             <feGaussianBlur color-interpolation-filters="sRGB" in="SourceGraphic" result="result1" stdDeviation="6 6"/>
         </filter>
-        <filter id="prefix-filter4" x="4" y="4" width="192" height="192" filterUnits="userSpaceOnUse">
+        <filter id="prefix-filter4" x="2" y="2" width="196" height="196" filterUnits="userSpaceOnUse">
             <feColorMatrix color-interpolation-filters="sRGB" in="SourceGraphic" result="result1" type="matrix" values="0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0"/>
         </filter>
         <filter id="prefix-filter1" x="4" y="4" width="192" height="192" filterUnits="userSpaceOnUse">

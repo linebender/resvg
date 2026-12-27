@@ -39,6 +39,7 @@ pub(crate) fn convert(
     node: SvgNode,
     state: &converter::State,
     object_bbox: Option<NonZeroRect>,
+    content_bbox: &dyn Fn() -> Option<NonZeroRect>,
     cache: &mut converter::Cache,
 ) -> Result<Vec<Arc<Filter>>, ()> {
     let Some(functions) = node.attribute::<Vec<svgtypes::FilterValue>>(AId::Filter) else {
@@ -46,7 +47,7 @@ pub(crate) fn convert(
     };
 
     let mut has_invalid_filters = false;
-    let mut filters = Vec::new();
+    let mut filters: Vec<Arc<Filter>> = Vec::new();
 
     for func in functions {
         let function = match func {
@@ -91,18 +92,13 @@ pub(crate) fn convert(
             }
         };
 
-        // Filter functions, unlike `filter` elements, do not have a filter region.
-        // Instead of the one `from_functions` derives from the content, we currently use a fairly
-        // large one. This is far from ideal, but good for now.
-        // TODO: Should be fixed eventually.
-        let region = match function {
-            FilterFunction::DropShadow { .. } | FilterFunction::Blur(_) => {
-                NonZeroRect::from_xywh(-0.5, -0.5, 2.0, 2.0).unwrap()
-            }
-            _ => NonZeroRect::from_xywh(-0.1, -0.1, 1.2, 1.2).unwrap(),
+        // Unlike `filter` elements, filter functions must not clip. Their region covers everything
+        // that the element, or the previous filter in the list, draws.
+        let input_region = match filters.last() {
+            Some(previous) => Some(previous.rect()),
+            None => content_bbox(),
         };
-        let Some(region) =
-            object_bbox.and_then(|bbox| region.transform(Transform::from_bbox(bbox)))
+        let Some(region) = input_region.and_then(|region| function_region(&function, region))
         else {
             log::warn!(
                 "Filter '{}' has an invalid region. Skipped.",
@@ -126,6 +122,27 @@ pub(crate) fn convert(
     }
 
     Ok(filters)
+}
+
+/// The region that a filter function needs when its input covers `input`.
+fn function_region(function: &FilterFunction, input: NonZeroRect) -> Option<NonZeroRect> {
+    let (dx, dy, std_dev) = match *function {
+        FilterFunction::Blur(std_dev) => (0.0, 0.0, std_dev),
+        FilterFunction::DropShadow {
+            dx, dy, std_dev, ..
+        } => (dx, dy, std_dev),
+        _ => return Some(input),
+    };
+
+    // A blur visibly extends its input by about 3 standard deviations. A shadow is blurred
+    // before it is moved, so the region must cover both positions.
+    let blur = 3.0 * std_dev.max(0.0);
+    NonZeroRect::from_ltrb(
+        input.left() - blur + dx.min(0.0),
+        input.top() - blur + dy.min(0.0),
+        input.right() + blur + dx.max(0.0),
+        input.bottom() + blur + dy.max(0.0),
+    )
 }
 
 fn convert_url(
