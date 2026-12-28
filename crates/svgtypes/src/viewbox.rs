@@ -59,6 +59,8 @@ mod tests {
 
     test!(parse_1, "-20 30 100 500", ViewBox::new(-20.0, 30.0, 100.0, 500.0));
 
+    test!(parse_2, "0, 0, 20, 30 \t\n", ViewBox::new(0.0, 0.0, 20.0, 30.0));
+
     macro_rules! test_err {
         ($name:ident, $text:expr, $result:expr) => (
             #[test]
@@ -77,4 +79,5 @@ mod tests {
     test_err!(parse_err_7, "10 20 -30 -40", Error::InvalidValue);
     test_err!(parse_err_8, "10 20 30 40 50", Error::UnexpectedData(12));
     test_err!(parse_err_9, "10 20 30 40,", Error::UnexpectedData(11));
+    test_err!(parse_err_10, "0 0 20 30px", Error::UnexpectedData(9));
 }
