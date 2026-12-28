@@ -6,7 +6,7 @@ use std::sync::Arc;
 use svgtypes::{FontFamily, Length, LengthUnit, parse_font_families};
 
 use super::svgtree::{AId, EId, FromValue, SvgNode};
-use super::{OptionLog, converter, shapes, style};
+use super::{converter, shapes, style};
 use crate::*;
 
 impl<'a, 'input: 'a> FromValue<'a, 'input> for TextAnchor {
@@ -491,18 +491,16 @@ fn convert_font(node: SvgNode, state: &converter::State) -> Font {
     } else {
         ""
     };
-
-    let mut families = parse_font_families(font_families)
-        .ok()
-        .log_none(|| {
-            log::warn!(
-                "Failed to parse {} value: '{}'. Falling back to {}.",
-                AId::FontFamily,
-                font_families,
-                state.opt.font_family
-            );
-        })
-        .unwrap_or_default();
+    let mut families = parse_font_families(font_families).unwrap_or_else(|e| {
+        log::warn!(
+            "Failed to parse {} value: '{}' ({}). Falling back to {}.",
+            AId::FontFamily,
+            font_families,
+            e,
+            state.opt.font_family,
+        );
+        Vec::default()
+    });
 
     if families.is_empty() {
         families.push(FontFamily::Named(state.opt.font_family.clone()));
