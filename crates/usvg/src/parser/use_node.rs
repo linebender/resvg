@@ -286,10 +286,14 @@ fn get_clip_rect(
         return None;
     }
 
-    // A nested `svg` with only the `viewBox` attribute and no "rectangle" (x, y, width, height)
-    // should not be clipped.
-    // Nested `svg` referenced by `use` still should be clipped, but by `use` bounds.
-    if state.use_size.0.is_none()
+    // Keep the default behavior for viewBox-only nested SVGs unless the author
+    // explicitly requests clipping. A use element can also establish the bounds.
+    let explicit_clip = matches!(
+        node.attribute(AId::Overflow),
+        Some("clip" | "hidden" | "scroll")
+    );
+    if !explicit_clip
+        && state.use_size.0.is_none()
         && state.use_size.1.is_none()
         && !(node.has_attribute(AId::Width) && node.has_attribute(AId::Height))
     {
