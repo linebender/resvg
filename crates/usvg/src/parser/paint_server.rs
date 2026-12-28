@@ -155,18 +155,26 @@ fn convert_pattern(
     state: &converter::State,
     cache: &mut converter::Cache,
 ) -> Option<ServerOrColor> {
-    let node_with_children = find_pattern_with_children(node)?;
-
-    let id = NonEmptyString::new(node.element_id().to_string())?;
-
-    let view_box = {
-        let n1 = resolve_attr::<svgtypes::ViewBox>(node, AId::ViewBox);
-        let n2 = resolve_attr::<svgtypes::AspectRatio>(node, AId::PreserveAspectRatio);
-        n1.parse_viewbox().map(|vb| ViewBox {
-            rect: vb,
-            aspect: n2.attribute(AId::PreserveAspectRatio).unwrap_or_default(),
-        })
+    let view_box_node = resolve_attr::<PatternViewBox>(node, AId::ViewBox);
+    let view_box = match view_box_node.attribute::<PatternViewBox>(AId::ViewBox) {
+        Some(PatternViewBox::Empty) => {
+            // The reference is valid, but a zero-sized viewBox disables painting.
+            return Some(ServerOrColor::Color {
+                color: Color::black(),
+                opacity: Opacity::ZERO,
+            });
+        }
+        Some(PatternViewBox::NonEmpty(rect)) => Some(ViewBox {
+            rect,
+            aspect: resolve_attr::<svgtypes::AspectRatio>(node, AId::PreserveAspectRatio)
+                .attribute(AId::PreserveAspectRatio)
+                .unwrap_or_default(),
+        }),
+        None => None,
     };
+
+    let node_with_children = find_pattern_with_children(node)?;
+    let id = NonEmptyString::new(node.element_id().to_string())?;
 
     let units = convert_units(node, AId::PatternUnits, Units::ObjectBoundingBox);
     let content_units = convert_units(node, AId::PatternContentUnits, Units::UserSpaceOnUse);
@@ -223,6 +231,35 @@ fn convert_pattern(
     update_paint_servers(&mut patt.root, Transform::default(), None, None, cache);
 
     Some(ServerOrColor::Server(Paint::Pattern(Arc::new(patt))))
+}
+
+enum PatternViewBox {
+    NonEmpty(NonZeroRect),
+    Empty,
+}
+
+impl<'a, 'input: 'a> FromValue<'a, 'input> for PatternViewBox {
+    fn parse(_: SvgNode<'a, 'input>, _: AId, value: &'a str) -> Option<Self> {
+        let mut numbers = svgtypes::NumberListParser::from(value);
+        let x = numbers.next()?.ok()? as f32;
+        let y = numbers.next()?.ok()? as f32;
+        let width = numbers.next()?.ok()?;
+        let height = numbers.next()?.ok()?;
+        if numbers.next().is_some()
+            || ![x, y, width as f32, height as f32]
+                .into_iter()
+                .all(f32::is_finite)
+            || width < 0.0
+            || height < 0.0
+        {
+            return None;
+        }
+        if width == 0.0 || height == 0.0 {
+            Some(Self::Empty)
+        } else {
+            NonZeroRect::from_xywh(x, y, width as f32, height as f32).map(Self::NonEmpty)
+        }
+    }
 }
 
 pub(crate) fn convert_color_interpolation(node: SvgNode) -> ColorInterpolation {
