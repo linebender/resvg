@@ -158,6 +158,7 @@ impl FontResolver for FontdbResolver {
                 let file = std::fs::File::open(path).ok()?;
                 // SAFETY: Mapping is only sound while nobody modifies the file, which we cannot
                 // guarantee. `fontdb` relies on the same assumption whenever it reads a font.
+                // The mapping lives as long as the returned data.
                 #[allow(unsafe_code)]
                 let data = Arc::new(unsafe { memmap2::Mmap::map(&file) }.ok()?);
 
