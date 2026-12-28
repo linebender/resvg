@@ -391,6 +391,7 @@ use crate::render;
 #[test] fn filters_filter_functions_drop_shadow_function_em_values() { assert_eq!(render("tests/filters/filter-functions/drop-shadow-function-em-values"), 0); }
 #[test] fn filters_filter_functions_drop_shadow_function_extra_value() { assert_eq!(render("tests/filters/filter-functions/drop-shadow-function-extra-value"), 0); }
 #[test] fn filters_filter_functions_drop_shadow_function_filter_region() { assert_eq!(render("tests/filters/filter-functions/drop-shadow-function-filter-region"), 0); }
+#[test] fn filters_filter_functions_drop_shadow_function_large_offset() { assert_eq!(render("tests/filters/filter-functions/drop-shadow-function-large-offset"), 0); }
 #[test] fn filters_filter_functions_drop_shadow_function_mm_values() { assert_eq!(render("tests/filters/filter-functions/drop-shadow-function-mm-values"), 0); }
 #[test] fn filters_filter_functions_drop_shadow_function_no_color() { assert_eq!(render("tests/filters/filter-functions/drop-shadow-function-no-color"), 0); }
 #[test] fn filters_filter_functions_drop_shadow_function_no_values() { assert_eq!(render("tests/filters/filter-functions/drop-shadow-function-no-values"), 0); }
@@ -398,6 +399,7 @@ use crate::render;
 #[test] fn filters_filter_functions_drop_shadow_function_only_offset() { assert_eq!(render("tests/filters/filter-functions/drop-shadow-function-only-offset"), 0); }
 #[test] fn filters_filter_functions_drop_shadow_function_percent_values() { assert_eq!(render("tests/filters/filter-functions/drop-shadow-function-percent-values"), 0); }
 #[test] fn filters_filter_functions_drop_shadow_function() { assert_eq!(render("tests/filters/filter-functions/drop-shadow-function"), 0); }
+#[test] fn filters_filter_functions_function_after_url() { assert_eq!(render("tests/filters/filter-functions/function-after-url"), 0); }
 #[test] fn filters_filter_functions_grayscale_and_opacity() { assert_eq!(render("tests/filters/filter-functions/grayscale-and-opacity"), 0); }
 #[test] fn filters_filter_functions_hue_rotate_function_0_25turn() { assert_eq!(render("tests/filters/filter-functions/hue-rotate-function-0.25turn"), 0); }
 #[test] fn filters_filter_functions_hue_rotate_function_45() { assert_eq!(render("tests/filters/filter-functions/hue-rotate-function-45"), 0); }
@@ -408,6 +410,10 @@ use crate::render;
 #[test] fn filters_filter_functions_hue_rotate_function_default_value() { assert_eq!(render("tests/filters/filter-functions/hue-rotate-function-default-value"), 0); }
 #[test] fn filters_filter_functions_hue_rotate_function_zero() { assert_eq!(render("tests/filters/filter-functions/hue-rotate-function-zero"), 0); }
 #[test] fn filters_filter_functions_nested_filters() { assert_eq!(render("tests/filters/filter-functions/nested-filters"), 0); }
+#[test] fn filters_filter_functions_on_almost_horizontal_line() { assert_eq!(render("tests/filters/filter-functions/on-almost-horizontal-line"), 0); }
+#[test] fn filters_filter_functions_on_horizontal_line() { assert_eq!(render("tests/filters/filter-functions/on-horizontal-line"), 0); }
+#[test] fn filters_filter_functions_on_thin_line() { assert_eq!(render("tests/filters/filter-functions/on-thin-line"), 0); }
+#[test] fn filters_filter_functions_on_vertical_line() { assert_eq!(render("tests/filters/filter-functions/on-vertical-line"), 0); }
 #[test] fn filters_filter_functions_one_invalid_function_in_list() { assert_eq!(render("tests/filters/filter-functions/one-invalid-function-in-list"), 0); }
 #[test] fn filters_filter_functions_one_invalid_url_in_list() { assert_eq!(render("tests/filters/filter-functions/one-invalid-url-in-list"), 0); }
 #[test] fn filters_filter_functions_two_drop_shadow_function() { assert_eq!(render("tests/filters/filter-functions/two-drop-shadow-function"), 0); }
@@ -415,6 +421,8 @@ use crate::render;
 #[test] fn filters_filter_functions_two_urls_with_different_regions() { assert_eq!(render("tests/filters/filter-functions/two-urls-with-different-regions"), 0); }
 #[test] fn filters_filter_functions_two_urls() { assert_eq!(render("tests/filters/filter-functions/two-urls"), 0); }
 #[test] fn filters_filter_functions_url_and_grayscale() { assert_eq!(render("tests/filters/filter-functions/url-and-grayscale"), 0); }
+#[test] fn filters_filter_functions_with_marker() { assert_eq!(render("tests/filters/filter-functions/with-marker"), 0); }
+#[test] fn filters_filter_functions_with_thick_stroke() { assert_eq!(render("tests/filters/filter-functions/with-thick-stroke"), 0); }
 #[test] fn filters_flood_color_currentColor() { assert_eq!(render("tests/filters/flood-color/currentColor"), 0); }
 #[test] fn filters_flood_color_hsla_color() { assert_eq!(render("tests/filters/flood-color/hsla-color"), 0); }
 #[test] fn filters_flood_color_inheritance_1() { assert_eq!(render("tests/filters/flood-color/inheritance-1"), 0); }

@@ -762,7 +762,11 @@ pub(crate) fn convert_group(
             if node.attribute(AId::Filter) == Some("none") {
                 // Do nothing.
             } else if node.has_attribute(AId::Filter) {
-                if let Ok(f) = super::filter::convert(node, state, object_bbox(), cache) {
+                // Not cached, because the clip path and filters of the group are not set yet.
+                let content_bbox = || g.calculate_layer_bounding_box();
+                if let Ok(f) =
+                    super::filter::convert(node, state, object_bbox(), &content_bbox, cache)
+                {
                     filters = f;
                 } else {
                     return None;

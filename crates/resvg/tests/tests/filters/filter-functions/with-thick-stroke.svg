@@ -1,0 +1,9 @@
+<svg id="svg1" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+    <title>Filter function with a thick stroke (SVG 2)</title>
+
+    <path id="path1" d="M 50 140 L 100 60 L 150 140" fill="none" stroke="red" stroke-width="40"
+          filter="hue-rotate(120deg)"/>
+
+    <!-- image frame -->
+    <rect id="frame" x="1" y="1" width="198" height="198" fill="none" stroke="black"/>
+</svg>
