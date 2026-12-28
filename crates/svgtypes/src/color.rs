@@ -421,6 +421,18 @@ mod tests {
     );
 
     test!(
+        rgb_with_percent_alpha,
+        "rgb(10 20 30 / 50%)",
+        Color::new_rgba(10, 20, 30, 128)
+    );
+
+    test!(
+        rgb_percent_alpha_clamped,
+        "rgb(100% 0% 0% / 150%)",
+        Color::new_rgb(255, 0, 0)
+    );
+
+    test!(
         rgba_numeric_red_float,
         "rgba(3.141592653, 110, 201, 1.0)",
         Color::new_rgba(3, 110, 201, 255)
