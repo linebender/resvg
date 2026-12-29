@@ -73,10 +73,11 @@ pub(crate) fn is_condition_passed(node: SvgNode, opt: &Options) -> bool {
     // If all of the given features are supported, then the attribute evaluates to true;
     // otherwise, the current element and its children are skipped and thus will not be rendered.'
     if let Some(features) = node.attribute::<&str>(AId::RequiredFeatures) {
-        for feature in features.split(' ') {
-            if !FEATURES.contains(&feature) {
-                return false;
-            }
+        // An explicitly empty list fails the condition, even though there
+        // are no unsupported feature strings in it.
+        let mut features = features.split_ascii_whitespace().peekable();
+        if features.peek().is_none() || !features.all(|feature| FEATURES.contains(&feature)) {
+            return false;
         }
     }
 
