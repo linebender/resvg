@@ -48,7 +48,7 @@ impl<'a> FuncIRI<'a> {
 }
 
 impl<'a> Stream<'a> {
-    pub fn parse_iri(&mut self) -> Result<&'a str, Error> {
+    fn parse_iri(&mut self) -> Result<&'a str, Error> {
         self.expect("#")?;
         let link = self.take_while(|c| !c.is_ascii_whitespace());
 
@@ -59,15 +59,8 @@ impl<'a> Stream<'a> {
         Ok(link)
     }
 
-    pub fn parse_func_iri(&mut self) -> Result<&'a str, Error> {
+    pub(crate) fn parse_func_iri(&mut self) -> Result<&'a str, Error> {
         self.expect("url(")?;
-        let link = self.parse_func_iri_argument()?;
-        self.expect(")")?;
-        Ok(link)
-    }
-
-    // Filter lists consume the function name and parentheses separately.
-    pub(crate) fn parse_func_iri_argument(&mut self) -> Result<&'a str, Error> {
         self.skip_spaces();
 
         let url = if matches!(self.peek(), Some(b'\'' | b'"')) {
@@ -82,6 +75,7 @@ impl<'a> Stream<'a> {
             .ok_or(Error::InvalidValue)?;
 
         self.skip_spaces();
+        self.expect(")")?;
         Ok(link)
     }
 }

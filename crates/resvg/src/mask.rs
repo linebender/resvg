@@ -5,7 +5,7 @@ use rgb::{FromSlice, RGBA8};
 
 use crate::render::Context;
 
-pub fn apply(
+pub(crate) fn apply(
     mask: &usvg::Mask,
     ctx: &Context,
     transform: tiny_skia::Transform,

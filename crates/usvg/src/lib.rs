@@ -46,7 +46,9 @@ and can focus just on the rendering part.
 [SVG]: https://en.wikipedia.org/wiki/Scalable_Vector_Graphics
 */
 
-#![forbid(unsafe_code)]
+#![cfg_attr(not(feature = "memmap-fonts"), forbid(unsafe_code))]
+#![cfg_attr(feature = "memmap-fonts", deny(unsafe_code))]
+#![deny(unreachable_pub)]
 #![warn(missing_docs)]
 #![warn(missing_debug_implementations)]
 #![warn(missing_copy_implementations)]

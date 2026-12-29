@@ -70,7 +70,7 @@ impl FontCache {
             .as_mut()
     }
 
-    pub(crate) fn get(&mut self, key: FontKey) -> Option<&mut LoadedFont> {
+    fn get(&mut self, key: FontKey) -> Option<&mut LoadedFont> {
         self.loaded.get_mut(&key)?.as_mut()
     }
 

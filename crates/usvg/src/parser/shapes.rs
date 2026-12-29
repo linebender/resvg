@@ -24,7 +24,7 @@ pub(crate) fn convert(node: SvgNode, state: &converter::State) -> Option<Arc<Pat
     }
 }
 
-pub(crate) fn convert_path(node: SvgNode) -> Option<Arc<Path>> {
+fn convert_path(node: SvgNode) -> Option<Arc<Path>> {
     let value: &str = node.attribute(AId::D)?;
     convert_path_data(value)
 }
@@ -197,12 +197,12 @@ fn resolve_rx_ry(node: SvgNode, state: &converter::State) -> (f32, f32) {
 
     // Remove negative values first.
     if let Some(v) = rx_opt {
-        if v.number.is_sign_negative() {
+        if v.number < 0.0 {
             rx_opt = None;
         }
     }
     if let Some(v) = ry_opt {
-        if v.number.is_sign_negative() {
+        if v.number < 0.0 {
             ry_opt = None;
         }
     }

@@ -6,7 +6,7 @@ use crate::Color;
 /// Finds one of the [named colors], which has to be in lowercase.
 ///
 /// [named colors]: https://www.w3.org/TR/css-color-4/#named-colors
-pub fn from_name(name: &str) -> Option<Color> {
+pub(crate) fn from_name(name: &str) -> Option<Color> {
     let index = COLORS.binary_search_by_key(&name, |(name, _)| name).ok()?;
     let [red, green, blue] = COLORS[index].1;
 

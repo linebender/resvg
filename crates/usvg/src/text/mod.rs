@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::{Cache, Font, Text};
 
 pub(crate) mod cache;
-pub(crate) mod flatten;
+mod flatten;
 
 mod colr;
 #[cfg(feature = "fontdb")]

@@ -75,9 +75,9 @@ impl<'a> Paint<'a> {
         match text {
             "none" => Ok(Paint::None),
             "inherit" => Ok(Paint::Inherit),
-            "currentColor" => Ok(Paint::CurrentColor),
             "context-fill" => Ok(Paint::ContextFill),
             "context-stroke" => Ok(Paint::ContextStroke),
+            _ if text.eq_ignore_ascii_case("currentColor") => Ok(Paint::CurrentColor),
             _ => {
                 let mut s = Stream::from(text);
                 if text.starts_with("url(") {
@@ -90,7 +90,7 @@ impl<'a> Paint<'a> {
                                 let fallback = s.rest();
                                 match fallback {
                                     "none" => Ok(Paint::FuncIRI(link, Some(PaintFallback::None))),
-                                    "currentColor" => {
+                                    _ if fallback.eq_ignore_ascii_case("currentColor") => {
                                         Ok(Paint::FuncIRI(link, Some(PaintFallback::CurrentColor)))
                                     }
                                     _ => {
@@ -138,6 +138,8 @@ mod tests {
     test!(parse_7, " url(#qwe) none ", Paint::FuncIRI("qwe", Some(PaintFallback::None)));
     test!(parse_8, " url(#qwe) currentColor ", Paint::FuncIRI("qwe", Some(PaintFallback::CurrentColor)));
     test!(parse_9, " url(#qwe) red ", Paint::FuncIRI("qwe", Some(PaintFallback::Color(Color::new_rgb(255, 0, 0)))));
+    test!(parse_10, "currentcolor", Paint::CurrentColor);
+    test!(parse_11, "url(#qwe) CURRENTCOLOR", Paint::FuncIRI("qwe", Some(PaintFallback::CurrentColor)));
 
     macro_rules! test_err {
         ($name:ident, $text:expr, $result:expr) => (

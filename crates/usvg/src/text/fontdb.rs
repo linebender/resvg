@@ -148,11 +148,22 @@ impl FontResolver for FontdbResolver {
         let state = &*self.state;
         let id = state.id(key)?;
 
-        // Share the font data if it is already in memory, otherwise copy it.
+        // Share the font data if it is already in memory, otherwise map or copy the file.
         match state.db.face_source(id)? {
             (fontdb::Source::Binary(data), index) => Some(FontData { data, index }),
             #[cfg(feature = "memmap-fonts")]
             (fontdb::Source::SharedFile(_, data), index) => Some(FontData { data, index }),
+            #[cfg(feature = "memmap-fonts")]
+            (fontdb::Source::File(path), index) => {
+                let file = std::fs::File::open(path).ok()?;
+                // SAFETY: Mapping is only sound while nobody modifies the file, which we cannot
+                // guarantee. `fontdb` relies on the same assumption whenever it reads a font.
+                // The mapping lives as long as the returned data.
+                #[allow(unsafe_code)]
+                let data = Arc::new(unsafe { memmap2::Mmap::map(&file) }.ok()?);
+
+                Some(FontData { data, index })
+            }
             #[allow(unreachable_patterns)]
             _ => state.db.with_face_data(id, |data, index| FontData {
                 data: Arc::new(data.to_vec()),

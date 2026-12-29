@@ -57,22 +57,17 @@ impl core::str::FromStr for DirectionalPosition {
 
 impl Stream<'_> {
     /// Parses a directional position [`left`, `center`, `right`, `bottom`, `top`] from the stream.
-    pub fn parse_directional_position(&mut self) -> Result<DirectionalPosition, Error> {
+    pub(crate) fn parse_directional_position(&mut self) -> Result<DirectionalPosition, Error> {
         self.skip_spaces();
 
-        const POSITIONS: [(&str, DirectionalPosition); 5] = [
-            ("left", DirectionalPosition::Left),
-            ("right", DirectionalPosition::Right),
-            ("top", DirectionalPosition::Top),
-            ("bottom", DirectionalPosition::Bottom),
-            ("center", DirectionalPosition::Center),
-        ];
-
-        POSITIONS
-            .iter()
-            .find(|(name, _)| self.eat(name))
-            .map(|(_, position)| *position)
-            .ok_or(Error::InvalidValue)
+        match self.consume_ascii_ident() {
+            "left" => Ok(DirectionalPosition::Left),
+            "right" => Ok(DirectionalPosition::Right),
+            "top" => Ok(DirectionalPosition::Top),
+            "bottom" => Ok(DirectionalPosition::Bottom),
+            "center" => Ok(DirectionalPosition::Center),
+            _ => Err(Error::InvalidValue),
+        }
     }
 }
 

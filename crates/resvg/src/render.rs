@@ -3,13 +3,13 @@
 
 use crate::OptionLog;
 
-pub struct Context {
-    pub max_bbox: tiny_skia::IntRect,
+pub(crate) struct Context {
+    pub(crate) max_bbox: tiny_skia::IntRect,
     /// The part of the target pixmap that contributes to the final image.
-    pub needed_bbox: tiny_skia::IntRect,
+    pub(crate) needed_bbox: tiny_skia::IntRect,
 }
 
-pub fn render_nodes(
+pub(crate) fn render_nodes(
     parent: &usvg::Group,
     ctx: &Context,
     transform: tiny_skia::Transform,
@@ -20,7 +20,7 @@ pub fn render_nodes(
     }
 }
 
-pub fn render_node(
+pub(crate) fn render_node(
     node: &usvg::Node,
     ctx: &Context,
     transform: tiny_skia::Transform,
@@ -173,7 +173,7 @@ fn render_layer(
     Some((sub_pixmap, ibbox))
 }
 
-pub fn convert_blend_mode(mode: usvg::BlendMode) -> tiny_skia::BlendMode {
+fn convert_blend_mode(mode: usvg::BlendMode) -> tiny_skia::BlendMode {
     match mode {
         usvg::BlendMode::Normal => tiny_skia::BlendMode::SourceOver,
         usvg::BlendMode::Multiply => tiny_skia::BlendMode::Multiply,

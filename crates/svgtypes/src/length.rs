@@ -93,14 +93,14 @@ impl Stream<'_> {
     /// # Notes
     ///
     /// - Suffix must be lowercase, otherwise it will be an error.
-    pub fn parse_length(&mut self) -> Result<Length, Error> {
+    pub(crate) fn parse_length(&mut self) -> Result<Length, Error> {
         let n = self.parse_number()?;
         let unit = UNITS.iter().find(|(name, _)| self.eat(name));
         Ok(Length::new(n, unit.map_or(LengthUnit::None, |(_, u)| *u)))
     }
 
     /// Parses length from a list of lengths.
-    pub fn parse_list_length(&mut self) -> Result<Length, Error> {
+    fn parse_list_length(&mut self) -> Result<Length, Error> {
         if self.at_end() {
             return Err(Error::UnexpectedEnd);
         }

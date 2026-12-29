@@ -13,9 +13,9 @@ const PHF_SRC: &str = "\
 // https://github.com/sfackler/rust-phf
 
 struct Map<V: 'static> {
-    pub key: u64,
-    pub disps: &'static [(u32, u32)],
-    pub entries: &'static [(&'static str, V)],
+    key: u64,
+    disps: &'static [(u32, u32)],
+    entries: &'static [(&'static str, V)],
 }
 
 impl<V: PartialEq> Map<V> {
@@ -121,7 +121,7 @@ fn gen_map(
     writeln!(f, "/// {}", enum_docs)?;
     writeln!(f, "#[allow(missing_docs)]")?;
     writeln!(f, "#[derive(Clone, Copy, PartialEq, Eq, Hash)]")?;
-    writeln!(f, "pub enum {} {{", enum_name)?;
+    writeln!(f, "pub(crate) enum {} {{", enum_name)?;
     writeln!(f, "    {}", joined_names)?;
     writeln!(f, "}}\n")?;
 
@@ -142,7 +142,7 @@ fn gen_map(
     writeln!(f, "")?;
     writeln!(f, "    /// Returns the original string.")?;
     writeln!(f, "    #[inline(never)]")?;
-    writeln!(f, "    pub fn to_str(self) -> &'static str {{")?;
+    writeln!(f, "    pub(crate) fn to_str(self) -> &'static str {{")?;
     writeln!(f, "        {}.key(&self)", map_name)?;
     writeln!(f, "    }}")?;
     writeln!(f, "}}\n")?;

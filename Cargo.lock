@@ -1043,6 +1043,7 @@ dependencies = [
  "kurbo",
  "linebender_resource_handle",
  "log",
+ "memmap2",
  "parlance",
  "parley_engine",
  "pico-args",

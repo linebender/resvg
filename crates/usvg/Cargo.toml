@@ -43,6 +43,7 @@ siphasher = "1.0" # perfect hash implementation
 # text
 fontdb = { version = "0.24", default-features = false, optional = true }
 linebender_resource_handle = { version = "0.1.1", optional = true }
+memmap2 = { version = "0.9", optional = true }
 parlance = { version = "0.1.2", optional = true }
 parley_engine = { version = "0.14.0", optional = true }
 skrifa = { version = "0.50.0", optional = true, default-features = false, features = ["std"] }
@@ -62,6 +63,6 @@ fontdb = ["text", "dep:fontdb"]
 # Enables `fontdb` with system fonts loading.
 system-fonts = ["fontdb", "fontdb/fs", "fontdb/fontconfig"]
 # Enables `fontdb` with font files memmaping for faster loading.
-memmap-fonts = ["fontdb", "fontdb/memmap"]
+memmap-fonts = ["fontdb", "fontdb/memmap", "dep:memmap2"]
 # Enables converting trees back to SVG.
 writer = ["xmlwriter", "base64"]
