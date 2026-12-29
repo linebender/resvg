@@ -24,7 +24,7 @@ pub(crate) fn convert(node: SvgNode, state: &converter::State) -> Option<Arc<Pat
     }
 }
 
-pub(crate) fn convert_path(node: SvgNode) -> Option<Arc<Path>> {
+fn convert_path(node: SvgNode) -> Option<Arc<Path>> {
     let value: &str = node.attribute(AId::D)?;
     convert_path_data(value)
 }
@@ -197,12 +197,12 @@ fn resolve_rx_ry(node: SvgNode, state: &converter::State) -> (f32, f32) {
 
     // Remove negative values first.
     if let Some(v) = rx_opt {
-        if v.number.is_sign_negative() {
+        if v.number < 0.0 {
             rx_opt = None;
         }
     }
     if let Some(v) = ry_opt {
-        if v.number.is_sign_negative() {
+        if v.number < 0.0 {
             ry_opt = None;
         }
     }
@@ -377,7 +377,9 @@ impl PathBuilderExt for tiny_skia_path::PathBuilder {
 
         match kurbo::Arc::from_svg_arc(&svg_arc) {
             Some(arc) => {
-                arc.to_cubic_beziers(0.1, |p1, p2, p| {
+                // The number of curves grows with the ratio of radius and tolerance.
+                let tolerance = (arc.radii.hypot() * 1e-9).max(0.1);
+                arc.to_cubic_beziers(tolerance, |p1, p2, p| {
                     self.cubic_to(
                         p1.x as f32,
                         p1.y as f32,

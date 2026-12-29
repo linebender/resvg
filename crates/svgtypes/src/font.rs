@@ -1,25 +1,54 @@
 // Copyright 2024 the SVG Types Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use crate::Error;
-use crate::stream::{ByteExt, Stream};
+use crate::stream::Stream;
+use crate::{Error, LengthUnit};
 use alloc::format;
 use alloc::string::{String, ToString};
-use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt::Display;
 
 /// Parses a list of font families and generic families from a string.
 pub fn parse_font_families(text: &str) -> Result<Vec<FontFamily>, Error> {
     let mut s = Stream::from(text);
-    let font_families = s.parse_font_families()?;
+    let mut families = Vec::new();
 
-    s.skip_spaces();
-    if !s.at_end() {
-        return Err(Error::UnexpectedData(s.calc_char_pos()));
+    loop {
+        s.skip_spaces();
+
+        let family = if matches!(s.peek(), Some(b'\'' | b'"')) {
+            FontFamily::Named(s.parse_quoted_string()?.to_string())
+        } else {
+            let mut idents = Vec::new();
+
+            while !matches!(s.peek(), None | Some(b',')) {
+                idents.push(s.parse_ident()?);
+                s.skip_spaces();
+            }
+
+            // TODO: No CSS keyword must be matched as a family name...
+            match idents.join(" ").as_str() {
+                "serif" => FontFamily::Serif,
+                "sans-serif" => FontFamily::SansSerif,
+                "cursive" => FontFamily::Cursive,
+                "fantasy" => FontFamily::Fantasy,
+                "monospace" => FontFamily::Monospace,
+                name => FontFamily::Named(name.to_string()),
+            }
+        };
+
+        if family != FontFamily::Named(String::new()) {
+            families.push(family);
+        }
+
+        s.skip_spaces();
+
+        if s.at_end() {
+            return Ok(families);
+        }
+
+        s.expect(",")?;
     }
-
-    Ok(font_families)
 }
 
 /// A type of font family.
@@ -53,68 +82,6 @@ impl Display for FontFamily {
     }
 }
 
-impl Stream<'_> {
-    pub fn parse_font_families(&mut self) -> Result<Vec<FontFamily>, Error> {
-        let mut families = vec![];
-
-        while !self.at_end() {
-            self.skip_spaces();
-
-            let family = {
-                let ch = self.curr_byte()?;
-                if ch == b'\'' || ch == b'\"' {
-                    let res = self.parse_quoted_string()?;
-                    FontFamily::Named(res.to_string())
-                } else {
-                    let mut idents = vec![];
-
-                    while let Some(c) = self.chars().next() {
-                        if c != ',' {
-                            idents.push(self.parse_ident()?.to_string());
-                            self.skip_spaces();
-                        } else {
-                            break;
-                        }
-                    }
-
-                    let joined = idents.join(" ");
-
-                    // TODO: No CSS keyword must be matched as a family name...
-                    match joined.as_str() {
-                        "serif" => FontFamily::Serif,
-                        "sans-serif" => FontFamily::SansSerif,
-                        "cursive" => FontFamily::Cursive,
-                        "fantasy" => FontFamily::Fantasy,
-                        "monospace" => FontFamily::Monospace,
-                        _ => FontFamily::Named(joined),
-                    }
-                }
-            };
-
-            families.push(family);
-            self.skip_spaces();
-
-            if let Ok(b) = self.curr_byte() {
-                if b == b',' {
-                    self.advance(1);
-                } else {
-                    break;
-                }
-            }
-        }
-
-        let families = families
-            .into_iter()
-            .filter(|f| match f {
-                FontFamily::Named(s) => !s.is_empty(),
-                _ => true,
-            })
-            .collect();
-
-        Ok(families)
-    }
-}
-
 /// The values of a [`font` shorthand](https://www.w3.org/TR/css-fonts-3/#font-prop).
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub struct FontShorthand<'a> {
@@ -144,14 +111,26 @@ impl<'a> FontShorthand<'a> {
         let mut stream = Stream::from(text);
         stream.skip_spaces();
 
-        let mut prev_pos = stream.pos();
-
         let mut font_style = None;
         let mut font_variant = None;
         let mut font_weight = None;
         let mut font_stretch = None;
 
         for _ in 0..4 {
+            let start = stream;
+
+            let is_weight = matches!(
+                stream.parse_length(),
+                Ok(l) if l.unit == LengthUnit::None && (1.0..=1000.0).contains(&l.number)
+            );
+
+            if is_weight {
+                font_weight = Some(stream.slice_back(start.pos()));
+                stream.skip_spaces();
+                continue;
+            }
+
+            stream = start;
             let ident = stream.consume_ascii_ident();
 
             match ident {
@@ -161,8 +140,7 @@ impl<'a> FontShorthand<'a> {
                 "normal" => {}
                 "small-caps" => font_variant = Some(ident),
                 "italic" | "oblique" => font_style = Some(ident),
-                "bold" | "bolder" | "lighter" | "100" | "200" | "300" | "400" | "500" | "600"
-                | "700" | "800" | "900" => font_weight = Some(ident),
+                "bold" | "bolder" | "lighter" => font_weight = Some(ident),
                 "ultra-condensed" | "extra-condensed" | "condensed" | "semi-condensed"
                 | "semi-expanded" | "expanded" | "extra-expanded" | "ultra-expanded" => {
                     font_stretch = Some(ident);
@@ -170,18 +148,21 @@ impl<'a> FontShorthand<'a> {
                 _ => {
                     // Not one of the 4 properties, so we backtrack and then start
                     // passing font size and family.
-                    stream = Stream::from(text);
-                    stream.advance(prev_pos);
+                    stream = start;
                     break;
                 }
             }
 
             stream.skip_spaces();
-            prev_pos = stream.pos();
         }
 
-        prev_pos = stream.pos();
-        if stream.curr_byte()?.is_digit() {
+        if stream.at_end() {
+            return Err(Error::UnexpectedEnd);
+        }
+
+        let size_pos = stream.pos();
+
+        if stream.is_number_start() {
             // A font size such as '15pt'.
             let _ = stream.parse_length()?;
         } else {
@@ -197,29 +178,33 @@ impl<'a> FontShorthand<'a> {
                     | "large"
                     | "x-large"
                     | "xx-large"
+                    | "xxx-large"
                     | "larger"
                     | "smaller"
             ) {
-                return Err(Error::UnexpectedData(prev_pos));
+                return Err(Error::UnexpectedData(size_pos));
             }
         }
 
-        let font_size = stream.slice_back(prev_pos);
+        let font_size = stream.slice_back(size_pos);
         stream.skip_spaces();
 
-        if stream.curr_byte()? == b'/' {
+        if stream.eat("/") {
             // We should ignore line height since it has no effect in SVG.
-            stream.advance(1);
             stream.skip_spaces();
-            let _ = stream.parse_length()?;
+
+            if !stream.eat("normal") {
+                let _ = stream.parse_length()?;
+            }
+
             stream.skip_spaces();
         }
 
         if stream.at_end() {
-            return Err(Error::UnexpectedEndOfStream);
+            return Err(Error::UnexpectedEnd);
         }
 
-        let font_family = stream.slice_tail();
+        let font_family = stream.rest();
 
         Ok(Self {
             font_style,
@@ -264,12 +249,12 @@ pub fn parse_font_feature_settings(text: &str) -> Result<Vec<FontFeature>, Error
         }
 
         s.skip_spaces();
-        let value = match s.curr_byte() {
-            Err(_) | Ok(b',') => 1,
-            Ok(b'+' | b'0'..=b'9') => s
-                .consume_bytes(|_, c| c == b'+' || c.is_ascii_digit())
+        let value = match s.peek() {
+            None | Some(b',') => 1,
+            Some(b'+' | b'0'..=b'9') => s
+                .take_while(|c| c == b'+' || c.is_ascii_digit())
                 .parse()
-                .map_err(|_| Error::InvalidNumber(s.calc_char_pos()))?,
+                .map_err(|_| Error::InvalidNumber(s.pos()))?,
             _ => match s.consume_ascii_ident() {
                 "on" => 1,
                 "off" => 0,
@@ -282,7 +267,7 @@ pub fn parse_font_feature_settings(text: &str) -> Result<Vec<FontFeature>, Error
         if s.at_end() {
             return Ok(features);
         }
-        s.consume_byte(b',')?;
+        s.expect(",")?;
     }
 }
 
@@ -327,6 +312,7 @@ pub fn parse_font_variant_numeric(text: &str) -> Result<Vec<FontFeature>, Error>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::vec;
 
     macro_rules! font_family {
         ($name:ident, $text:expr, $result:expr) => (
@@ -371,9 +357,8 @@ mod tests {
     font_family!(font_family_16, "", vec![]);
     font_family!(font_family_17, "México, café, sans-serif",
         vec![named!("México"), named!("café"), SANS_SERIF]);
-
-    font_family!(space_after_quoted_family, "'Noto Sans'  , serif",
-        vec![named!("Noto Sans"), SERIF]);
+    font_family!(font_family_18, "--a, -b", vec![named!("--a"), named!("-b")]);
+    font_family!(font_family_19, "'Arial' , serif", vec![named!("Arial"), SERIF]);
     font_family!(quoted_family_fallbacks, "\"Noto Sans\"\t, 'Noto Serif' \n , sans-serif",
         vec![named!("Noto Sans"), named!("Noto Serif"), SANS_SERIF]);
 
@@ -381,17 +366,18 @@ mod tests {
         ($name:ident, $text:expr, $result:expr) => (
             #[test]
             fn $name() {
-                assert_eq!(parse_font_families($text).unwrap_err().to_string(), $result);
+                assert_eq!(parse_font_families($text).unwrap_err(), $result);
             }
         )
     }
-    font_family_err!(font_family_err_1, "Red/Black, sans-serif", "invalid ident");
-    font_family_err!(font_family_err_2, "\"Lucida\" Grande, sans-serif", "unexpected data at position 10");
-    font_family_err!(font_family_err_3, "Ahem!, sans-serif", "invalid ident");
-    font_family_err!(font_family_err_4, "test@foo, sans-serif", "invalid ident");
-    font_family_err!(font_family_err_5, "#POUND, sans-serif", "invalid ident");
-    font_family_err!(font_family_err_6, "Hawaii 5-0, sans-serif", "invalid ident");
-    font_family_err!(font_family_err_7, "Arial×Bold, sans-serif", "invalid ident");
+    font_family_err!(font_family_err_1, "Red/Black, sans-serif", Error::InvalidValue);
+    font_family_err!(font_family_err_2, "\"Lucida\" Grande, sans-serif", Error::UnexpectedData(9));
+    font_family_err!(font_family_err_3, "Ahem!, sans-serif", Error::InvalidValue);
+    font_family_err!(font_family_err_4, "test@foo, sans-serif", Error::InvalidValue);
+    font_family_err!(font_family_err_5, "#POUND, sans-serif", Error::InvalidValue);
+    font_family_err!(font_family_err_6, "Hawaii 5-0, sans-serif", Error::InvalidValue);
+    font_family_err!(font_family_err_7, "Arial×Bold, sans-serif", Error::InvalidValue);
+    font_family_err!(font_family_err_8, "-, sans-serif", Error::InvalidValue);
 
     impl<'a> FontShorthand<'a> {
         fn new(font_style: Option<&'a str>, font_variant: Option<&'a str>, font_weight: Option<&'a str>,
@@ -425,10 +411,16 @@ mod tests {
         FontShorthand::new(Some("oblique"), None, None, Some("condensed"), "12pt", "\"Helvetica Neue\", serif"));
     font_shorthand!(font_shorthand_7, "italic 500 2em sans-serif, 'Noto Sans'",
         FontShorthand::new(Some("italic"), None, Some("500"), None, "2em", "sans-serif, 'Noto Sans'"));
-    font_shorthand!(font_shorthand_8, "xx-large 'Noto Sans'",
-        FontShorthand::new(None, None, None, None, "xx-large", "'Noto Sans'"));
+    font_shorthand!(font_shorthand_8, "xxx-large 'Noto Sans'",
+        FontShorthand::new(None, None, None, None, "xxx-large", "'Noto Sans'"));
     font_shorthand!(font_shorthand_9, "small-caps normal normal italic xx-small Times",
         FontShorthand::new(Some("italic"), Some("small-caps"), None, None, "xx-small", "Times"));
+    font_shorthand!(font_shorthand_numeric_weight, "350 italic 12px serif",
+        FontShorthand::new(Some("italic"), None, Some("350"), None, "12px", "serif"));
+    font_shorthand!(font_shorthand_size_without_leading_zero, ".5em serif",
+        FontShorthand::new(None, None, None, None, ".5em", "serif"));
+    font_shorthand!(font_shorthand_normal_line_height, "12px/normal serif",
+        FontShorthand::new(None, None, None, None, "12px", "serif"));
 
 
     macro_rules! font_shorthand_err {
@@ -440,9 +432,9 @@ mod tests {
         )
     }
 
-    font_shorthand_err!(font_shorthand_err_1, "", Error::UnexpectedEndOfStream);
+    font_shorthand_err!(font_shorthand_err_1, "", Error::UnexpectedEnd);
     font_shorthand_err!(font_shorthand_err_2, "Noto Sans", Error::UnexpectedData(0));
-    font_shorthand_err!(font_shorthand_err_3, "12pt  ", Error::UnexpectedEndOfStream);
+    font_shorthand_err!(font_shorthand_err_3, "12pt  ", Error::UnexpectedEnd);
     font_shorthand_err!(font_shorthand_err_4, "something 12pt 'Noto Sans'", Error::UnexpectedData(0));
     font_shorthand_err!(font_shorthand_err_5, "'Noto Sans' 13pt", Error::UnexpectedData(0));
     font_shorthand_err!(font_shorthand_err_6,
@@ -467,13 +459,13 @@ mod tests {
         Ok(features(&[(b"zero", 1), (b"liga", 0), (b"salt", 3), (b"ss01", 2)])));
     font_feature_settings!(font_feature_settings_no_space, "'tnum'1", Ok(features(&[(b"tnum", 1)])));
     font_feature_settings!(font_feature_settings_comma_in_tag, "',,,,'", Ok(features(&[(b",,,,", 1)])));
-    font_feature_settings!(font_feature_settings_err_empty, "", Err(Error::UnexpectedEndOfStream));
+    font_feature_settings!(font_feature_settings_err_empty, "", Err(Error::UnexpectedEnd));
     font_feature_settings!(font_feature_settings_err_unquoted, "tnum", Err(Error::InvalidValue));
     font_feature_settings!(font_feature_settings_err_short_tag, "'tnu'", Err(Error::InvalidValue));
     font_feature_settings!(font_feature_settings_err_non_ascii_tag, "'tnü'", Err(Error::InvalidValue));
     font_feature_settings!(font_feature_settings_err_negative, "'tnum' -1", Err(Error::InvalidValue));
-    font_feature_settings!(font_feature_settings_err_float, "'tnum' 1.5", Err(Error::InvalidChar(vec![b'.', b','], 9)));
-    font_feature_settings!(font_feature_settings_err_trailing_comma, "'tnum',", Err(Error::UnexpectedEndOfStream));
+    font_feature_settings!(font_feature_settings_err_float, "'tnum' 1.5", Err(Error::UnexpectedData(8)));
+    font_feature_settings!(font_feature_settings_err_trailing_comma, "'tnum',", Err(Error::UnexpectedEnd));
     font_feature_settings!(font_feature_settings_err_missing_comma, "'tnum' 'zero'", Err(Error::InvalidValue));
 
     macro_rules! font_variant_numeric {

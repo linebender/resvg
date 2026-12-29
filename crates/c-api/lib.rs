@@ -4,6 +4,7 @@
 //! C bindings.
 
 #![allow(non_camel_case_types)]
+#![deny(unreachable_pub)]
 #![warn(missing_docs)]
 #![warn(missing_copy_implementations)]
 
@@ -517,7 +518,7 @@ pub extern "C" fn resvg_options_destroy(opt: *mut resvg_options) {
 
 // TODO: use resvg::Tree
 /// @brief An opaque pointer to the rendering tree.
-pub struct resvg_render_tree(pub usvg::Tree);
+pub struct resvg_render_tree(usvg::Tree);
 
 /// @brief Creates #resvg_render_tree from file.
 ///

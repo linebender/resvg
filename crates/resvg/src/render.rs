@@ -3,13 +3,13 @@
 
 use crate::OptionLog;
 
-pub struct Context {
-    pub max_bbox: tiny_skia::IntRect,
+pub(crate) struct Context {
+    pub(crate) max_bbox: tiny_skia::IntRect,
     /// The part of the target pixmap that contributes to the final image.
-    pub needed_bbox: tiny_skia::IntRect,
+    pub(crate) needed_bbox: tiny_skia::IntRect,
 }
 
-pub fn render_nodes(
+pub(crate) fn render_nodes(
     parent: &usvg::Group,
     ctx: &Context,
     transform: tiny_skia::Transform,
@@ -20,7 +20,7 @@ pub fn render_nodes(
     }
 }
 
-pub fn render_node(
+pub(crate) fn render_node(
     node: &usvg::Node,
     ctx: &Context,
     transform: tiny_skia::Transform,
@@ -121,16 +121,10 @@ fn render_layer(
     } else {
         // The bounding box for groups with filters is special and should not be expanded by 2px,
         // because it's already acting as a clipping region.
-        let bbox = tiny_skia::IntRect::from_xywh(
-            bbox.x().floor() as i32,
-            bbox.y().floor() as i32,
-            bbox.width().ceil().max(1.0) as u32,
-            bbox.height().ceil().max(1.0) as u32,
-        )?;
-        // Make sure our filter region is not bigger than 4x the canvas size.
+        // Make sure our filter region is not bigger than 5x the canvas size.
         // This is required mainly to prevent huge filter regions that would tank the performance.
         // It should not affect the final result in any way.
-        crate::geom::fit_to_rect(bbox, ctx.max_bbox)?
+        crate::geom::fit_to_rect(bbox.to_rect().round_out()?, ctx.max_bbox)?
     };
 
     // Without filters, every pixel of the layer only affects the same pixel of the target,
@@ -179,7 +173,7 @@ fn render_layer(
     Some((sub_pixmap, ibbox))
 }
 
-pub fn convert_blend_mode(mode: usvg::BlendMode) -> tiny_skia::BlendMode {
+fn convert_blend_mode(mode: usvg::BlendMode) -> tiny_skia::BlendMode {
     match mode {
         usvg::BlendMode::Normal => tiny_skia::BlendMode::SourceOver,
         usvg::BlendMode::Multiply => tiny_skia::BlendMode::Multiply,

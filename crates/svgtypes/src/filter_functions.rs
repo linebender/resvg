@@ -45,68 +45,6 @@ pub enum FilterValue<'a> {
     Url(&'a str),
 }
 
-/// A list of possible [`FilterValueListParser`] errors.
-#[derive(Debug)]
-pub enum FilterValueListParserError {
-    /// Lengths with percentage values are not allowed.
-    PercentageValue(usize),
-
-    /// Some values cannot be negative.
-    NegativeValue(usize),
-
-    /// An invalid angle value.
-    InvalidAngle(usize),
-
-    /// Drop shadow offset values must be set.
-    MissingDropShadowOffset(usize),
-
-    /// Usually indicates an empty url.
-    InvalidUrl(usize),
-
-    /// Other errors.
-    StreamErrors(Error),
-}
-
-impl From<Error> for FilterValueListParserError {
-    fn from(e: Error) -> Self {
-        Self::StreamErrors(e)
-    }
-}
-
-impl core::fmt::Display for FilterValueListParserError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match *self {
-            Self::PercentageValue(pos) => {
-                write!(f, "a percentage value detected at position {pos}")
-            }
-            Self::NegativeValue(pos) => {
-                write!(f, "a negative value detected at position {pos}")
-            }
-            Self::InvalidAngle(pos) => {
-                write!(f, "an invalid angle at position {pos}")
-            }
-            Self::MissingDropShadowOffset(pos) => {
-                write!(
-                    f,
-                    "drop-shadow offset values are expected at position {pos}"
-                )
-            }
-            Self::InvalidUrl(pos) => {
-                write!(f, "an invalid url at position {pos}")
-            }
-            Self::StreamErrors(ref e) => {
-                write!(f, "{e}")
-            }
-        }
-    }
-}
-
-impl core::error::Error for FilterValueListParserError {
-    fn description(&self) -> &str {
-        "filter-value-list parsing error"
-    }
-}
-
 /// A pull-based [`<filter-value-list>`] parser.
 ///
 /// When value is set to `none`, the parser will return `None` immediately.
@@ -120,6 +58,8 @@ pub struct FilterValueListParser<'a> {
 
 impl<'a> From<&'a str> for FilterValueListParser<'a> {
     fn from(text: &'a str) -> Self {
+        let text = if text.trim() == "none" { "" } else { text };
+
         FilterValueListParser {
             stream: Stream::from(text),
         }
@@ -127,29 +67,17 @@ impl<'a> From<&'a str> for FilterValueListParser<'a> {
 }
 
 impl<'a> Iterator for FilterValueListParser<'a> {
-    type Item = Result<FilterValue<'a>, FilterValueListParserError>;
+    type Item = Result<FilterValue<'a>, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
         self.stream.skip_spaces();
 
         if self.stream.at_end() {
-            // an empty attribute is still a valid value
             return None;
         }
 
-        if self.stream.starts_with(b"none") {
-            self.stream.advance(4);
-            self.stream.skip_spaces();
+        let res = self.stream.parse_filter_value();
 
-            if self.stream.at_end() {
-                return None;
-            } else {
-                self.stream.jump_to_end();
-                return Some(Err(Error::InvalidValue.into()));
-            }
-        }
-
-        let res = self.parse_next();
         if res.is_err() {
             self.stream.jump_to_end();
         }
@@ -158,73 +86,53 @@ impl<'a> Iterator for FilterValueListParser<'a> {
     }
 }
 
-impl<'a> FilterValueListParser<'a> {
-    fn parse_next(&mut self) -> Result<FilterValue<'a>, FilterValueListParserError> {
-        let s = &mut self.stream;
+impl<'a> Stream<'a> {
+    fn parse_filter_value(&mut self) -> Result<FilterValue<'a>, Error> {
+        if self.rest().starts_with("url(") {
+            return self.parse_func_iri().map(FilterValue::Url);
+        }
 
-        let start = s.pos();
-        let name = s.consume_ascii_ident();
-        s.skip_spaces();
-        s.consume_byte(b'(')?;
-        s.skip_spaces();
+        let start = self.pos();
+        let name = self.consume_ascii_ident();
+        self.expect("(")?;
+        self.skip_spaces();
 
-        let value = match name.as_bytes() {
-            b"blur" => {
-                if s.is_curr_byte_eq(b')') {
-                    FilterValue::Blur(Length::zero())
-                } else {
-                    let value = parse_filter_positive_length(s)?;
-                    FilterValue::Blur(value)
-                }
-            }
-            b"drop-shadow" => parse_drop_shadow_func(s)?,
-            b"hue-rotate" => {
-                if s.is_curr_byte_eq(b')') {
-                    FilterValue::HueRotate(Angle::new(0.0, AngleUnit::Degrees))
-                } else {
-                    let value = parse_filter_angle(s)?;
-                    FilterValue::HueRotate(value)
-                }
-            }
-            b"brightness" => FilterValue::Brightness(parse_generic_color_func(s)?),
-            b"contrast" => FilterValue::Contrast(parse_generic_color_func(s)?),
-            b"grayscale" => FilterValue::Grayscale(parse_generic_color_func(s)?),
-            b"invert" => FilterValue::Invert(parse_generic_color_func(s)?),
-            b"opacity" => FilterValue::Opacity(parse_generic_color_func(s)?),
-            b"saturate" => FilterValue::Saturate(parse_generic_color_func(s)?),
-            b"sepia" => FilterValue::Sepia(parse_generic_color_func(s)?),
-            b"url" => {
-                s.consume_byte(b'#')?;
-                let link = s.consume_bytes(|_, c| c != b' ' && c != b')');
-                if !link.is_empty() {
-                    FilterValue::Url(link)
-                } else {
-                    return Err(FilterValueListParserError::InvalidUrl(
-                        s.calc_char_pos_at(start),
-                    ));
-                }
-            }
-            _ => {
-                return Err(Error::UnexpectedData(s.calc_char_pos_at(start)).into());
-            }
+        let is_empty = self.peek() == Some(b')');
+
+        let value = match name {
+            "blur" if is_empty => FilterValue::Blur(Length::zero()),
+            "blur" => FilterValue::Blur(parse_filter_positive_length(self)?),
+            "drop-shadow" => parse_drop_shadow_func(self)?,
+            "hue-rotate" if is_empty => FilterValue::HueRotate(Angle::new(0.0, AngleUnit::Degrees)),
+            "hue-rotate" => FilterValue::HueRotate(parse_filter_angle(self)?),
+            "brightness" => FilterValue::Brightness(parse_generic_color_func(self)?),
+            "contrast" => FilterValue::Contrast(parse_generic_color_func(self)?),
+            "grayscale" => FilterValue::Grayscale(parse_generic_color_func(self)?),
+            "invert" => FilterValue::Invert(parse_generic_color_func(self)?),
+            "opacity" => FilterValue::Opacity(parse_generic_color_func(self)?),
+            "saturate" => FilterValue::Saturate(parse_generic_color_func(self)?),
+            "sepia" => FilterValue::Sepia(parse_generic_color_func(self)?),
+            _ => return Err(Error::UnexpectedData(start)),
         };
 
-        s.skip_spaces();
-        s.consume_byte(b')')?;
-        s.skip_spaces();
-
+        self.skip_spaces();
+        self.expect(")")?;
         Ok(value)
     }
 }
 
 #[inline(never)]
-fn parse_drop_shadow_func<'a>(
-    s: &mut Stream<'a>,
-) -> Result<FilterValue<'a>, FilterValueListParserError> {
-    if s.is_curr_byte_eq(b')') {
-        let pos = s.calc_char_pos();
-        return Err(FilterValueListParserError::MissingDropShadowOffset(pos));
-    }
+fn parse_drop_shadow_func<'a>(s: &mut Stream<'a>) -> Result<FilterValue<'a>, Error> {
+    let eat_current_color = |s: &mut Stream<'_>| {
+        let start = *s;
+        let is_current_color = s.consume_ascii_ident().eq_ignore_ascii_case("currentColor");
+
+        if !is_current_color {
+            *s = start;
+        }
+
+        is_current_color
+    };
 
     // Color can be set before and after lengths.
     let mut color = None;
@@ -232,9 +140,8 @@ fn parse_drop_shadow_func<'a>(
     if let Some(c) = s.try_parse_color() {
         color = Some(c);
         s.skip_spaces();
-    } else if s.starts_with(b"currentColor") {
+    } else if eat_current_color(s) {
         is_current_color = true;
-        s.advance(12);
         s.skip_spaces();
     }
 
@@ -246,8 +153,8 @@ fn parse_drop_shadow_func<'a>(
 
     // std_dev is optional
     let mut std_dev = Length::zero();
-    if let Ok(v) = parse_filter_positive_length(s) {
-        std_dev = v;
+    if s.is_number_start() {
+        std_dev = parse_filter_positive_length(s)?;
         s.skip_spaces();
     }
 
@@ -256,8 +163,8 @@ fn parse_drop_shadow_func<'a>(
         if let Some(c) = s.try_parse_color() {
             color = Some(c);
             s.skip_spaces();
-        } else if s.starts_with(b"currentColor") {
-            s.advance(12);
+        } else {
+            eat_current_color(s);
         }
     }
 
@@ -270,88 +177,58 @@ fn parse_drop_shadow_func<'a>(
 }
 
 #[inline(never)]
-fn parse_generic_color_func(s: &mut Stream<'_>) -> Result<f64, FilterValueListParserError> {
-    if s.is_curr_byte_eq(b')') {
+fn parse_generic_color_func(s: &mut Stream<'_>) -> Result<f64, Error> {
+    if s.peek() == Some(b')') {
         Ok(1.0)
     } else {
-        let start = s.pos();
         let value = s.parse_number_or_percent()?;
 
-        if value.is_sign_negative() {
-            let pos = s.calc_char_pos_at(start);
-            return Err(FilterValueListParserError::NegativeValue(pos));
+        if value < 0.0 {
+            return Err(Error::InvalidValue);
         }
 
         Ok(value)
     }
 }
 
-fn parse_filter_length(s: &mut Stream<'_>) -> Result<Length, FilterValueListParserError> {
-    let start = s.pos();
+fn parse_filter_length(s: &mut Stream<'_>) -> Result<Length, Error> {
     let value = s.parse_length()?;
 
     if value.unit == LengthUnit::Percent {
-        let pos = s.calc_char_pos_at(start);
-        return Err(FilterValueListParserError::PercentageValue(pos));
+        return Err(Error::InvalidValue);
     }
 
     Ok(value)
 }
 
-fn parse_filter_positive_length(s: &mut Stream<'_>) -> Result<Length, FilterValueListParserError> {
-    let start = s.pos();
-    let value = s.parse_length()?;
+fn parse_filter_positive_length(s: &mut Stream<'_>) -> Result<Length, Error> {
+    let value = parse_filter_length(s)?;
 
-    if value.number.is_sign_negative() {
-        let pos = s.calc_char_pos_at(start);
-        return Err(FilterValueListParserError::NegativeValue(pos));
-    }
-
-    if value.unit == LengthUnit::Percent {
-        let pos = s.calc_char_pos_at(start);
-        return Err(FilterValueListParserError::PercentageValue(pos));
+    if value.number < 0.0 {
+        return Err(Error::InvalidValue);
     }
 
     Ok(value)
 }
 
 // Just like a normal angle, but units are mandatory.
-fn parse_filter_angle(s: &mut Stream<'_>) -> Result<Angle, FilterValueListParserError> {
-    s.skip_spaces();
-
-    let start = s.pos();
+fn parse_filter_angle(s: &mut Stream<'_>) -> Result<Angle, Error> {
     let n = s.parse_number()?;
 
-    let u = if s.starts_with(b"deg") {
-        s.advance(3);
-        AngleUnit::Degrees
-    } else if s.starts_with(b"grad") {
-        s.advance(4);
-        AngleUnit::Gradians
-    } else if s.starts_with(b"rad") {
-        s.advance(3);
-        AngleUnit::Radians
-    } else if s.starts_with(b"turn") {
-        s.advance(4);
-        AngleUnit::Turns
-    } else {
+    let unit = match s.parse_angle_unit() {
+        Some(unit) => unit,
         // Only zero value allowed to be unit-less.
-        if n == 0.0 {
-            AngleUnit::Degrees
-        } else {
-            let pos = s.calc_char_pos_at(start);
-            return Err(FilterValueListParserError::InvalidAngle(pos));
-        }
+        None if n == 0.0 => AngleUnit::Degrees,
+        None => return Err(Error::InvalidValue),
     };
 
-    Ok(Angle::new(n, u))
+    Ok(Angle::new(n, unit))
 }
 
 #[rustfmt::skip]
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::ToString;
     use crate::Color;
 
     #[test]
@@ -390,24 +267,21 @@ mod tests {
     #[test]
     fn blur_2percent() {
         let mut parser = FilterValueListParser::from("blur(2%)");
-        assert_eq!(parser.next().unwrap().unwrap_err().to_string(),
-                   "a percentage value detected at position 6");
+        assert_eq!(parser.next().unwrap().unwrap_err(), Error::InvalidValue);
         assert!(parser.next().is_none());
     }
 
     #[test]
     fn blur_negative() {
         let mut parser = FilterValueListParser::from("blur(-1)");
-        assert_eq!(parser.next().unwrap().unwrap_err().to_string(),
-                   "a negative value detected at position 6");
+        assert_eq!(parser.next().unwrap().unwrap_err(), Error::InvalidValue);
         assert!(parser.next().is_none());
     }
 
     #[test]
     fn blur_two_values() {
         let mut parser = FilterValueListParser::from("blur(1 2)");
-        assert_eq!(parser.next().unwrap().unwrap_err().to_string(),
-                   "expected ')' not '2' at position 8");
+        assert_eq!(parser.next().unwrap().unwrap_err(), Error::UnexpectedData(7));
         assert!(parser.next().is_none());
     }
 
@@ -435,24 +309,21 @@ mod tests {
     #[test]
     fn brightness_negative() {
         let mut parser = FilterValueListParser::from("brightness(-1)");
-        assert_eq!(parser.next().unwrap().unwrap_err().to_string(),
-                   "a negative value detected at position 12");
+        assert_eq!(parser.next().unwrap().unwrap_err(), Error::InvalidValue);
         assert!(parser.next().is_none());
     }
 
     #[test]
     fn brightness_2mm() {
         let mut parser = FilterValueListParser::from("brightness(2mm)");
-        assert_eq!(parser.next().unwrap().unwrap_err().to_string(),
-                   "expected ')' not 'm' at position 13");
+        assert_eq!(parser.next().unwrap().unwrap_err(), Error::UnexpectedData(12));
         assert!(parser.next().is_none());
     }
 
     #[test]
     fn drop_shadow_no_values() {
         let mut parser = FilterValueListParser::from("drop-shadow()");
-        assert_eq!(parser.next().unwrap().unwrap_err().to_string(),
-                   "drop-shadow offset values are expected at position 13");
+        assert_eq!(parser.next().unwrap().unwrap_err(), Error::InvalidNumber(12));
         assert!(parser.next().is_none());
     }
 
@@ -494,7 +365,7 @@ mod tests {
 
     #[test]
     fn drop_shadow_curr_color_first() {
-        let mut parser = FilterValueListParser::from("drop-shadow(currentColor 2 3)");
+        let mut parser = FilterValueListParser::from("drop-shadow(currentcolor 2 3)");
         assert_eq!(parser.next().unwrap().unwrap(), FilterValue::DropShadow {
             color: None,
             dx: Length::new_number(2.0),
@@ -531,24 +402,21 @@ mod tests {
     #[test]
     fn drop_shadow_color_twice() {
         let mut parser = FilterValueListParser::from("drop-shadow(red 2 3 4 red)");
-        assert_eq!(parser.next().unwrap().unwrap_err().to_string(),
-                   "expected ')' not 'r' at position 23");
+        assert_eq!(parser.next().unwrap().unwrap_err(), Error::UnexpectedData(22));
         assert!(parser.next().is_none());
     }
 
     #[test]
     fn drop_shadow_curr_color_twice() {
         let mut parser = FilterValueListParser::from("drop-shadow(currentColor 2 3 4 currentColor)");
-        assert_eq!(parser.next().unwrap().unwrap_err().to_string(),
-                   "expected ')' not 'c' at position 32");
+        assert_eq!(parser.next().unwrap().unwrap_err(), Error::UnexpectedData(31));
         assert!(parser.next().is_none());
     }
 
     #[test]
     fn drop_shadow_percent() {
         let mut parser = FilterValueListParser::from("drop-shadow(2% 3% 4%)");
-        assert_eq!(parser.next().unwrap().unwrap_err().to_string(),
-                   "a percentage value detected at position 13");
+        assert_eq!(parser.next().unwrap().unwrap_err(), Error::InvalidValue);
         assert!(parser.next().is_none());
     }
 
@@ -567,8 +435,7 @@ mod tests {
     #[test]
     fn hue_rotate_no_units() {
         let mut parser = FilterValueListParser::from("hue-rotate(45)");
-        assert_eq!(parser.next().unwrap().unwrap_err().to_string(),
-                   "an invalid angle at position 12");
+        assert_eq!(parser.next().unwrap().unwrap_err(), Error::InvalidValue);
         assert!(parser.next().is_none());
     }
 
@@ -592,6 +459,37 @@ mod tests {
         let mut parser = FilterValueListParser::from("blur() contrast(1)");
         assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Blur(Length::zero()));
         assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Contrast(1.0));
+        assert!(parser.next().is_none());
+    }
+
+    #[test]
+    fn none_in_list() {
+        let mut parser = FilterValueListParser::from("blur() none");
+        assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Blur(Length::zero()));
+        assert_eq!(parser.next().unwrap().unwrap_err(), Error::UnexpectedEnd);
+        assert!(parser.next().is_none());
+    }
+
+    #[test]
+    fn blur_negative_zero() {
+        let mut parser = FilterValueListParser::from("blur(-0)");
+        assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Blur(Length::zero()));
+        assert!(parser.next().is_none());
+    }
+
+    #[test]
+    fn drop_shadow_negative_std_dev() {
+        let mut parser = FilterValueListParser::from("drop-shadow(1 2 -3)");
+        assert_eq!(parser.next().unwrap().unwrap_err(), Error::InvalidValue);
+        assert!(parser.next().is_none());
+    }
+
+    #[test]
+    fn quoted_url() {
+        let mut parser = FilterValueListParser::from("url('#a') blur() url( \"#b\" )");
+        assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Url("a"));
+        assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Blur(Length::zero()));
+        assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Url("b"));
         assert!(parser.next().is_none());
     }
 }

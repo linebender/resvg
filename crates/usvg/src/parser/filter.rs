@@ -41,24 +41,14 @@ pub(crate) fn convert(
     object_bbox: Option<NonZeroRect>,
     cache: &mut converter::Cache,
 ) -> Result<Vec<Arc<Filter>>, ()> {
-    let value = match node.attribute::<&str>(AId::Filter) {
-        Some(v) => v,
-        None => return Ok(Vec::new()),
+    let Some(functions) = node.attribute::<Vec<svgtypes::FilterValue>>(AId::Filter) else {
+        return Ok(Vec::new());
     };
 
     let mut has_invalid_filters = false;
     let mut filters = Vec::new();
 
-    for func in svgtypes::FilterValueListParser::from(value) {
-        let func = match func {
-            Ok(v) => v,
-            Err(e) => {
-                // Skip the whole attribute list on error.
-                log::warn!("Failed to parse a filter value cause {}. Skipping.", e);
-                return Ok(Vec::new());
-            }
-        };
-
+    for func in functions {
         let function = match func {
             svgtypes::FilterValue::Blur(std_dev) => {
                 FilterFunction::Blur(convert_user_length(std_dev, node, AId::Dx, state))
@@ -72,10 +62,7 @@ pub(crate) fn convert(
                 dx: convert_user_length(dx, node, AId::Dx, state),
                 dy: convert_user_length(dy, node, AId::Dy, state),
                 std_dev: convert_user_length(std_dev, node, AId::Dx, state),
-                color: convert_color(color.unwrap_or_else(|| {
-                    node.find_attribute(AId::Color)
-                        .unwrap_or_else(svgtypes::Color::black)
-                })),
+                color: convert_color(color.unwrap_or_else(|| node.current_color())),
             },
             svgtypes::FilterValue::Brightness(amount) => FilterFunction::Brightness(amount as f32),
             svgtypes::FilterValue::Contrast(amount) => FilterFunction::Contrast(amount as f32),
@@ -104,14 +91,6 @@ pub(crate) fn convert(
             }
         };
 
-        let Some(object_bbox) = object_bbox else {
-            log::warn!(
-                "Filter '{}' has an invalid region. Skipped.",
-                node.element_id()
-            );
-            continue;
-        };
-
         // Filter functions, unlike `filter` elements, do not have a filter region.
         // Instead of the one `from_functions` derives from the content, we currently use a fairly
         // large one. This is far from ideal, but good for now.
@@ -122,7 +101,16 @@ pub(crate) fn convert(
             }
             _ => NonZeroRect::from_xywh(-0.1, -0.1, 1.2, 1.2).unwrap(),
         };
-        let region = convert_rect(region.bbox_transform(object_bbox));
+        let Some(region) =
+            object_bbox.and_then(|bbox| region.transform(Transform::from_bbox(bbox)))
+        else {
+            log::warn!(
+                "Filter '{}' has an invalid region. Skipped.",
+                node.element_id()
+            );
+            continue;
+        };
+        let region = convert_rect(region);
 
         let mut filter = filtra_types::Filter::from_functions(&[function], region);
         filter.region = region;
@@ -203,7 +191,9 @@ fn convert_url(
 
     if units == Units::ObjectBoundingBox {
         if let Some(object_bbox) = object_bbox {
-            rect = rect.bbox_transform(object_bbox);
+            rect = rect
+                .transform(Transform::from_bbox(object_bbox))
+                .ok_or(())?;
         } else {
             log::warn!("Filters on zero-sized shapes are not allowed.");
             return Err(());

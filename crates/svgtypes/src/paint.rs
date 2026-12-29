@@ -37,7 +37,7 @@ pub enum PaintFallback {
 ///
 /// let paint = Paint::from_str("url(#gradient) red").unwrap();
 /// assert_eq!(paint, Paint::FuncIRI("gradient",
-///                                  Some(PaintFallback::Color(Color::red()))));
+///                                  Some(PaintFallback::Color(Color::new_rgb(255, 0, 0)))));
 ///
 /// let paint = Paint::from_str("inherit").unwrap();
 /// assert_eq!(paint, Paint::Inherit);
@@ -75,22 +75,22 @@ impl<'a> Paint<'a> {
         match text {
             "none" => Ok(Paint::None),
             "inherit" => Ok(Paint::Inherit),
-            "currentColor" => Ok(Paint::CurrentColor),
             "context-fill" => Ok(Paint::ContextFill),
             "context-stroke" => Ok(Paint::ContextStroke),
+            _ if text.eq_ignore_ascii_case("currentColor") => Ok(Paint::CurrentColor),
             _ => {
                 let mut s = Stream::from(text);
-                if s.starts_with(b"url(") {
+                if text.starts_with("url(") {
                     match s.parse_func_iri() {
                         Ok(link) => {
                             s.skip_spaces();
 
                             // get fallback
                             if !s.at_end() {
-                                let fallback = s.slice_tail();
+                                let fallback = s.rest();
                                 match fallback {
                                     "none" => Ok(Paint::FuncIRI(link, Some(PaintFallback::None))),
-                                    "currentColor" => {
+                                    _ if fallback.eq_ignore_ascii_case("currentColor") => {
                                         Ok(Paint::FuncIRI(link, Some(PaintFallback::CurrentColor)))
                                     }
                                     _ => {
@@ -119,7 +119,6 @@ impl<'a> Paint<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::ToString;
 
     macro_rules! test {
         ($name:ident, $text:expr, $result:expr) => (
@@ -134,23 +133,23 @@ mod tests {
     test!(parse_2, "  none   ", Paint::None);
     test!(parse_3, " inherit ", Paint::Inherit);
     test!(parse_4, " currentColor ", Paint::CurrentColor);
-    test!(parse_5, " red ", Paint::Color(Color::red()));
+    test!(parse_5, " red ", Paint::Color(Color::new_rgb(255, 0, 0)));
     test!(parse_6, " url(#qwe) ", Paint::FuncIRI("qwe", None));
     test!(parse_7, " url(#qwe) none ", Paint::FuncIRI("qwe", Some(PaintFallback::None)));
     test!(parse_8, " url(#qwe) currentColor ", Paint::FuncIRI("qwe", Some(PaintFallback::CurrentColor)));
-    test!(parse_9, " url(#qwe) red ", Paint::FuncIRI("qwe", Some(PaintFallback::Color(Color::red()))));
+    test!(parse_9, " url(#qwe) red ", Paint::FuncIRI("qwe", Some(PaintFallback::Color(Color::new_rgb(255, 0, 0)))));
+    test!(parse_10, "currentcolor", Paint::CurrentColor);
+    test!(parse_11, "url(#qwe) CURRENTCOLOR", Paint::FuncIRI("qwe", Some(PaintFallback::CurrentColor)));
 
     macro_rules! test_err {
         ($name:ident, $text:expr, $result:expr) => (
             #[test]
             fn $name() {
-                assert_eq!(Paint::from_str($text).unwrap_err().to_string(), $result);
+                assert_eq!(Paint::from_str($text).unwrap_err(), $result);
             }
         )
     }
 
-    test_err!(parse_err_1, "qwe", "invalid value");
-    test_err!(parse_err_2, "red icc-color(acmecmyk, 0.11, 0.48, 0.83, 0.00)", "invalid value");
-    // TODO: this
-//    test_err!(parse_err_3, "url(#qwe) red icc-color(acmecmyk, 0.11, 0.48, 0.83, 0.00)", "invalid color at 1:15");
+    test_err!(parse_err_1, "qwe", Error::InvalidValue);
+    test_err!(parse_err_2, "red icc-color(acmecmyk, 0.11, 0.48, 0.83, 0.00)", Error::InvalidValue);
 }

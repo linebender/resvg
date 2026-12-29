@@ -1354,12 +1354,12 @@ pub struct Path {
     pub(crate) rendering_mode: ShapeRendering,
     pub(crate) data: Arc<tiny_skia_path::Path>,
     pub(crate) abs_transform: Transform,
-    pub(crate) bounding_boxes: OnceLock<Box<PathBoundingBoxes>>,
+    bounding_boxes: OnceLock<Box<PathBoundingBoxes>>,
 }
 
 // Boxed, because most nodes never have their bounding boxes requested.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct PathBoundingBoxes {
+struct PathBoundingBoxes {
     bounding_box: OnceLock<Option<Rect>>,
     abs_bounding_box: OnceLock<Option<Rect>>,
     stroke_bounding_box: OnceLock<Option<Rect>>,

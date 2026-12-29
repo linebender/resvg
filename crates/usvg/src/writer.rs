@@ -141,7 +141,7 @@ impl Default for WriteOptions {
     }
 }
 
-pub(crate) fn convert(tree: &Tree, opt: &WriteOptions) -> String {
+fn convert(tree: &Tree, opt: &WriteOptions) -> String {
     let mut xml = XmlWriter::new(xmlwriter::Options {
         use_single_quote: opt.use_single_quote,
         indent: opt.indent,

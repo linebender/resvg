@@ -1,9 +1,9 @@
 // Copyright 2023 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 
-static GLOBAL_FONTS: Lazy<usvg::FontdbResolver> = Lazy::new(|| {
+static GLOBAL_FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
     let mut fontdb = usvg::fontdb::Database::new();
     fontdb.load_fonts_dir("../resvg/tests/fonts");
     fontdb.set_serif_family("Noto Serif");
@@ -27,39 +27,33 @@ fn resave_with_prefix(name: &str, id_prefix: &str) {
 }
 
 fn resave_impl(name: &str, id_prefix: Option<String>, preserve_text: bool) {
-    let input_svg = std::fs::read_to_string(format!("tests/files/{}.svg", name)).unwrap();
-
-    let tree = {
-        let resolvers = usvg::Resolvers {
-            font: &*GLOBAL_FONTS,
-            ..usvg::Resolvers::default()
-        };
-        usvg::Tree::from_str(&input_svg, &usvg::Options::default(), &resolvers).unwrap()
-    };
-    let xml_opt = usvg::WriteOptions {
+    let input_svg = std::fs::read_to_string(format!("tests/files/{name}.svg")).unwrap();
+    let output_svg = parse(&input_svg).to_string(&usvg::WriteOptions {
         id_prefix,
         preserve_text,
         coordinates_precision: 4, // Reduce noise and file size.
         transforms_precision: 4,
         ..usvg::WriteOptions::default()
-    };
-    let output_svg = tree.to_string(&xml_opt);
+    });
+    let expected_path = format!("tests/files/{name}-expected.svg");
 
-    // std::fs::write(
-    //     format!("tests/files/{}-expected.svg", name),
-    //     output_svg.clone(),
-    // )
-    // .unwrap();
-
-    let expected_svg =
-        std::fs::read_to_string(format!("tests/files/{}-expected.svg", name)).unwrap();
-
-    if output_svg != expected_svg {
-        panic!(
-            "assertion failed: output_svg == expected_svg\n\nExpected:\n{}\n\nActual:\n{}",
-            expected_svg, output_svg
-        );
+    if std::env::var_os("MAKE_REF").is_some() {
+        std::fs::write(&expected_path, &output_svg).unwrap();
     }
+
+    let expected_svg = std::fs::read_to_string(&expected_path).unwrap();
+    assert!(
+        output_svg == expected_svg,
+        "Expected:\n{expected_svg}\n\nActual:\n{output_svg}"
+    );
+}
+
+fn parse(svg: &str) -> usvg::Tree {
+    let resolvers = usvg::Resolvers {
+        font: &*GLOBAL_FONTS,
+        ..usvg::Resolvers::default()
+    };
+    usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).unwrap()
 }
 
 #[test]

@@ -3,10 +3,9 @@
 
 use crate::directional_position::DirectionalPosition;
 use crate::stream::Stream;
-use crate::{Length, LengthUnit};
+use crate::{Error, Length, LengthUnit};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-#[allow(missing_docs)]
 enum Position {
     Length(Length),
     DirectionalPosition(DirectionalPosition),
@@ -62,129 +61,54 @@ impl TransformOrigin {
     }
 }
 
-/// List of possible [`TransformOrigin`] parsing errors.
-#[derive(Clone, Copy, Debug)]
-pub enum TransformOriginError {
-    /// One of the numbers is invalid.
-    MissingParameters,
-    /// One of the parameters is invalid.
-    InvalidParameters,
-    /// z-index is not a percentage.
-    ZIndexIsPercentage,
-}
-
-impl core::fmt::Display for TransformOriginError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match *self {
-            Self::MissingParameters => {
-                write!(f, "transform origin doesn't have enough parameters")
-            }
-            Self::InvalidParameters => {
-                write!(f, "transform origin has invalid parameters")
-            }
-            Self::ZIndexIsPercentage => {
-                write!(f, "z-index cannot be a percentage")
-            }
-        }
-    }
-}
-
-impl core::error::Error for TransformOriginError {
-    fn description(&self) -> &str {
-        "a transform origin parsing error"
-    }
-}
-
 impl core::str::FromStr for TransformOrigin {
-    type Err = TransformOriginError;
+    type Err = Error;
 
-    fn from_str(text: &str) -> Result<Self, TransformOriginError> {
-        let mut stream = Stream::from(text);
-        stream.skip_spaces();
+    fn from_str(text: &str) -> Result<Self, Error> {
+        Stream::parse_all(text, |s| {
+            let p1 = parse_position(s)?;
+            s.skip_spaces();
 
-        if stream.at_end() {
-            return Err(TransformOriginError::MissingParameters);
-        }
-
-        let parse_part = |stream: &mut Stream<'_>| {
-            if let Ok(dp) = stream.parse_directional_position() {
-                Some(Position::DirectionalPosition(dp))
-            } else if let Ok(l) = stream.parse_length() {
-                Some(Position::Length(l))
+            let p2 = if s.at_end() {
+                Position::DirectionalPosition(DirectionalPosition::Center)
             } else {
-                None
+                parse_position(s)?
+            };
+
+            s.skip_spaces();
+
+            let z_offset = if s.at_end() {
+                Length::new(0.0, LengthUnit::Px)
+            } else {
+                s.parse_length()?
+            };
+
+            if z_offset.unit == LengthUnit::Percent {
+                return Err(Error::InvalidValue);
             }
-        };
 
-        let p1 = parse_part(&mut stream).ok_or(TransformOriginError::InvalidParameters)?;
-        let mut second_arg = None;
-        let mut third_arg = None;
-
-        if !stream.at_end() {
-            stream.skip_spaces();
-            stream.parse_list_separator();
-            second_arg =
-                Some(parse_part(&mut stream).ok_or(TransformOriginError::InvalidParameters)?);
-        }
-
-        if !stream.at_end() {
-            stream.skip_spaces();
-            stream.parse_list_separator();
-            third_arg = Some(
-                stream
-                    .parse_length()
-                    .map_err(|_| TransformOriginError::InvalidParameters)?,
-            );
-        }
-
-        stream.skip_spaces();
-
-        if !stream.at_end() {
-            return Err(TransformOriginError::InvalidParameters);
-        }
-
-        let result = match (second_arg, third_arg) {
-            (None, _) => {
-                let (x_offset, y_offset) = if p1.is_horizontal() {
-                    (p1.into(), DirectionalPosition::Center.into())
-                } else {
-                    (DirectionalPosition::Center.into(), p1.into())
-                };
-
-                Self::new(x_offset, y_offset, Length::new(0.0, LengthUnit::Px))
-            }
-            (Some(p2), length) => {
-                if let Some(length) = length {
-                    if length.unit == LengthUnit::Percent {
-                        return Err(TransformOriginError::ZIndexIsPercentage);
-                    }
+            match (p1, p2) {
+                _ if p1.is_horizontal() && p2.is_vertical() => {
+                    Ok(Self::new(p1.into(), p2.into(), z_offset))
                 }
-
-                let length = length.unwrap_or(Length::new(0.0, LengthUnit::Px));
-
-                let check = |pos| match pos {
-                    Position::Length(_) => true,
-                    Position::DirectionalPosition(dp) => dp == DirectionalPosition::Center,
-                };
-
-                let only_keyword_is_center = check(p1) && check(p2);
-
-                if only_keyword_is_center {
-                    Self::new(p1.into(), p2.into(), length)
-                } else {
-                    // There is at least one of `left`, `right`, `top`, or `bottom`
-                    if p1.is_horizontal() && p2.is_vertical() {
-                        Self::new(p1.into(), p2.into(), length)
-                    } else if p1.is_vertical() && p2.is_horizontal() {
-                        Self::new(p2.into(), p1.into(), length)
-                    } else {
-                        return Err(TransformOriginError::InvalidParameters);
-                    }
+                // Only keywords can be in the other order.
+                (Position::DirectionalPosition(y), Position::DirectionalPosition(x))
+                    if x.is_horizontal() && y.is_vertical() =>
+                {
+                    Ok(Self::new(x.into(), y.into(), z_offset))
                 }
+                _ => Err(Error::InvalidValue),
             }
-        };
+        })
+    }
+}
 
-        Ok(result)
+fn parse_position(s: &mut Stream<'_>) -> Result<Position, Error> {
+    if s.is_number_start() {
+        s.parse_length().map(Position::Length)
+    } else {
+        s.parse_directional_position()
+            .map(Position::DirectionalPosition)
     }
 }
 
@@ -192,7 +116,6 @@ impl core::str::FromStr for TransformOrigin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::string::ToString;
     use core::str::FromStr;
 
     macro_rules! test {
@@ -216,9 +139,12 @@ mod tests {
     test!(parse_8, "left center", TransformOrigin::new(Length::new(0.0, LengthUnit::Percent), Length::new(50.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Px)));
     test!(parse_9, "center bottom", TransformOrigin::new(Length::new(50.0, LengthUnit::Percent), Length::new(100.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Px)));
     test!(parse_10, "bottom center", TransformOrigin::new(Length::new(50.0, LengthUnit::Percent), Length::new(100.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Px)));
-    test!(parse_11, "30%, center", TransformOrigin::new(Length::new(30.0, LengthUnit::Percent), Length::new(50.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Px)));
-    test!(parse_12, " center, 30%", TransformOrigin::new(Length::new(50.0, LengthUnit::Percent), Length::new(30.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Px)));
+    test!(parse_11, "30% center", TransformOrigin::new(Length::new(30.0, LengthUnit::Percent), Length::new(50.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Px)));
+    test!(parse_12, " center 30%", TransformOrigin::new(Length::new(50.0, LengthUnit::Percent), Length::new(30.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Px)));
     test!(parse_13, "left top", TransformOrigin::new(Length::new(0.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Percent), Length::new(0.0, LengthUnit::Px)));
+
+    test!(trailing_space_1, "center ", TransformOrigin::from_str("center").unwrap());
+    test!(trailing_space_2, "left top ", TransformOrigin::from_str("left top").unwrap());
 
     test!(parse_14, "center right 3px", TransformOrigin::new(Length::new(100.0, LengthUnit::Percent), Length::new(50.0, LengthUnit::Percent), Length::new(3.0, LengthUnit::Px)));
 
@@ -226,16 +152,21 @@ mod tests {
         ($name:ident, $text:expr, $result:expr) => (
             #[test]
             fn $name() {
-                assert_eq!(TransformOrigin::from_str($text).unwrap_err().to_string(), $result);
+                assert_eq!(TransformOrigin::from_str($text).unwrap_err(), $result);
             }
         )
     }
 
-    test_err!(parse_err_1, "", "transform origin doesn't have enough parameters");
-    test_err!(parse_err_2, "some", "transform origin has invalid parameters");
-    test_err!(parse_err_3, "center some", "transform origin has invalid parameters");
-    test_err!(parse_err_4, "left right", "transform origin has invalid parameters");
-    test_err!(parse_err_5, "left top 3%", "z-index cannot be a percentage");
-    test_err!(parse_err_6, " ", "transform origin doesn't have enough parameters");
-    test_err!(parse_err_7, "-", "transform origin has invalid parameters");
+    test_err!(parse_err_1, "", Error::InvalidValue);
+    test_err!(parse_err_2, "some", Error::InvalidValue);
+    test_err!(parse_err_3, "center some", Error::InvalidValue);
+    test_err!(parse_err_4, "left right", Error::InvalidValue);
+    test_err!(parse_err_5, "left top 3%", Error::InvalidValue);
+    test_err!(parse_err_6, " ", Error::InvalidValue);
+    test_err!(parse_err_7, "-", Error::InvalidNumber(0));
+    test_err!(parse_err_8, "10px left", Error::InvalidValue);
+    test_err!(parse_err_9, "top 10px", Error::InvalidValue);
+    test_err!(parse_err_10, "30%, center", Error::InvalidValue);
+    test_err!(parse_err_11, "left top 3px 4px", Error::UnexpectedData(13));
+    test_err!(parse_err_12, "lefttop", Error::InvalidValue);
 }

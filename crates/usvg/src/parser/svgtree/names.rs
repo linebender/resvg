@@ -7,7 +7,7 @@
 /// An element ID.
 #[allow(missing_docs)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EId {
+pub(crate) enum EId {
     A,
     Circle,
     ClipPath,
@@ -142,7 +142,7 @@ impl EId {
 
     /// Returns the original string.
     #[inline(never)]
-    pub fn to_str(self) -> &'static str {
+    pub(crate) fn to_str(self) -> &'static str {
         ELEMENTS.key(&self)
     }
 }
@@ -162,7 +162,7 @@ impl std::fmt::Display for EId {
 /// An attribute ID.
 #[allow(missing_docs)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AId {
+pub(crate) enum AId {
     AlignmentBaseline,
     Amplitude,
     Azimuth,
@@ -645,7 +645,7 @@ impl AId {
 
     /// Returns the original string.
     #[inline(never)]
-    pub fn to_str(self) -> &'static str {
+    pub(crate) fn to_str(self) -> &'static str {
         ATTRIBUTES.key(&self)
     }
 }
@@ -667,9 +667,9 @@ impl std::fmt::Display for AId {
 // https://github.com/sfackler/rust-phf
 
 struct Map<V: 'static> {
-    pub key: u64,
-    pub disps: &'static [(u32, u32)],
-    pub entries: &'static [(&'static str, V)],
+    key: u64,
+    disps: &'static [(u32, u32)],
+    entries: &'static [(&'static str, V)],
 }
 
 impl<V: PartialEq> Map<V> {

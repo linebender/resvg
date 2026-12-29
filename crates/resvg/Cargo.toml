@@ -4,7 +4,7 @@ version = "0.51.0"
 keywords = ["svg", "render", "raster"]
 license.workspace = true
 edition = "2024"
-rust-version = "1.89.0"
+rust-version = "1.96.0"
 description = "An SVG rendering library."
 repository = "https://github.com/linebender/resvg"
 exclude = ["tests"]
@@ -31,16 +31,12 @@ tiny-skia = "0.12.0"
 usvg = { path = "../usvg", version = "0.51.0", default-features = false }
 zune-jpeg = { version = "0.5.9", optional = true }
 
-[dev-dependencies]
-once_cell = "1.21"
-png = "0.18.0"
-
 [features]
 default = ["svgz", "text", "system-fonts", "memmap-fonts", "raster-images"]
 # Enables SVGZ decoding
 svgz = ["usvg/svgz"]
 # Enables SVG Text support.
-# Adds around 400KiB to your binary.
+# Adds around 1.5MiB to your binary.
 text = ["usvg/text"]
 # Enables `FontdbResolver`, a font resolver based on `fontdb`.
 fontdb = ["text", "usvg/fontdb"]

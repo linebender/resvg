@@ -47,6 +47,9 @@ jobs:
     - name: Test
       run: cargo test --all --release
 
+    - name: Build svgtypes without `std`
+      run: cargo check -p svgtypes --no-default-features --features libm
+
     - name: Build C API
       working-directory: crates/c-api
       run: cargo build
@@ -74,7 +77,7 @@ jobs:
       - name: Install toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          toolchain: 1.89.0
+          toolchain: 1.96.0
 
       - name: Build
         run: cargo build
