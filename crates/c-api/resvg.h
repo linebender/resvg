@@ -319,7 +319,7 @@ void resvg_options_load_font_data(resvg_options *opt, const char *data, uintptr_
  *
  * Prints a warning into the log when the data is not a valid TrueType font.
  *
- * Has no effect when the `text` feature is not enabled.
+ * Has no effect when the `system-fonts` feature is not enabled.
  *
  * @return #resvg_error with RESVG_OK, RESVG_ERROR_NOT_AN_UTF8_STR or RESVG_ERROR_FILE_OPEN_FAILED
  */
@@ -337,7 +337,7 @@ int32_t resvg_options_load_font_file(resvg_options *opt, const char *file_path);
  *
  * Prints warnings into the log.
  *
- * Has no effect when the `text` feature is not enabled.
+ * Has no effect when the `system-fonts` feature is not enabled.
  */
 void resvg_options_load_system_fonts(resvg_options *opt);
 
