@@ -89,37 +89,20 @@ pub(crate) fn is_condition_passed(node: SvgNode, opt: &Options) -> bool {
 
 /// SVG spec 5.8.5
 fn is_valid_sys_lang(node: SvgNode, opt: &Options) -> bool {
-    // 'The attribute value is a comma-separated list of language names
-    // as defined in BCP 47.'
-    //
-    // But we support only simple cases like `en` or `en-US`.
-    // No one really uses this, especially with complex BCP 47 values.
-    if let Some(langs) = node.attribute::<&str>(AId::SystemLanguage) {
-        let mut has_match = false;
-        for lang in langs.split(',') {
-            let lang = lang.trim();
+    let Some(langs) = node.attribute::<&str>(AId::SystemLanguage) else {
+        return true;
+    };
 
-            // 'Evaluates to `true` if one of the languages indicated by user preferences exactly
-            // equals one of the languages given in the value of this parameter.'
-            if opt.languages.iter().any(|v| v == lang) {
-                has_match = true;
-                break;
-            }
-
-            // 'If one of the languages indicated by user preferences exactly equals a prefix
-            // of one of the languages given in the value of this parameter such that
-            // the first tag character following the prefix is `-`.'
-            if let Some(idx) = lang.bytes().position(|c| c == b'-') {
-                let lang_prefix = &lang[..idx];
-                if opt.languages.iter().any(|v| v == lang_prefix) {
-                    has_match = true;
-                    break;
-                }
-            }
-        }
-
-        has_match
-    } else {
-        true
-    }
+    // A preferred language must match the entire tag or a prefix ending
+    // immediately before a hyphen. BCP 47 tags are case-insensitive.
+    langs.split(',').map(str::trim).any(|lang| {
+        opt.languages.iter().any(|preferred| {
+            !preferred.is_empty()
+                && (lang.len() == preferred.len()
+                    || lang.as_bytes().get(preferred.len()) == Some(&b'-'))
+                && lang
+                    .get(..preferred.len())
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(preferred))
+        })
+    })
 }

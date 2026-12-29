@@ -34,6 +34,27 @@ fn clippath_with_invalid_child() {
 }
 
 #[test]
+fn system_language_matches_whole_subtags_case_insensitively() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>
+        <switch>
+            <rect id='partial' systemLanguage='zh-Hantx' width='1' height='1'/>
+            <rect id='regional' systemLanguage='fr, ZH-hant-TW' width='2' height='2'/>
+            <rect id='fallback' width='3' height='3'/>
+        </switch>
+        <rect id='exact' systemLanguage='ZH-HANT' width='4' height='4'/>
+    </svg>";
+    let opt = usvg::Options {
+        languages: vec!["zh-Hant".into()],
+        ..usvg::Options::default()
+    };
+    let tree = usvg::Tree::from_str(svg, &opt, &usvg::Resolvers::default()).unwrap();
+    assert!(tree.node_by_id("regional").is_some());
+    assert!(tree.node_by_id("exact").is_some());
+    assert!(tree.node_by_id("partial").is_none());
+    assert!(tree.node_by_id("fallback").is_none());
+}
+
+#[test]
 fn stylesheet_injection() {
     let svg = "<svg id='svg1' viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'>
     <style>
