@@ -80,3 +80,41 @@ fn render_node_filter_on_empty_group() {
 fn render_node_filter_with_transform_on_shape() {
     assert_eq!(render_node("extra/filter-with-transform-on-shape", "g1"), 0);
 }
+
+#[cfg(feature = "memmap-fonts")] // Required by the resvg binary.
+#[test]
+fn cli_background_is_not_a_blend_backdrop() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use tiny_skia::{Pixmap, PremultipliedColorU8};
+
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="3" height="1">
+        <g id="ink" style="mix-blend-mode:screen">
+            <path fill="red" d="M0 0h1v1H0z M2 0h1v1H2z"/>
+        </g>
+    </svg>"#;
+    let red = PremultipliedColorU8::from_rgba(255, 0, 0, 255).unwrap();
+    let white = PremultipliedColorU8::from_rgba(255, 255, 255, 255).unwrap();
+
+    for export in [
+        &[][..],
+        &["--export-area-drawing"],
+        &["--export-id", "ink"],
+        &["--export-id", "ink", "--export-area-page"],
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_resvg"))
+            .args(["--skip-system-fonts", "--resources-dir", "."])
+            .args(["--background", "white"])
+            .args(export)
+            .args(["-", "-c"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(svg).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        let image = Pixmap::decode_png(&output.stdout).unwrap();
+        assert_eq!(image.pixels(), [red, white, red], "{export:?}");
+    }
+}

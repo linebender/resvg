@@ -703,7 +703,7 @@ fn query_bbox(tree: &usvg::Tree) -> Result<(), String> {
 fn render_svg(args: &Args, tree: &usvg::Tree) -> Result<tiny_skia::Pixmap, String> {
     let now = std::time::Instant::now();
 
-    let img = if let Some(ref id) = args.export_id {
+    let mut img = if let Some(ref id) = args.export_id {
         let node = match tree.node_by_id(id) {
             Some(node) => node,
             None => return Err(format!("SVG doesn't have '{}' ID", id)),
@@ -721,12 +721,6 @@ fn render_svg(args: &Args, tree: &usvg::Tree) -> Result<tiny_skia::Pixmap, Strin
             tiny_skia::Pixmap::new(size.width().ceil() as u32, size.height().ceil() as u32)
                 .ok_or("cannot create pixmap")?;
 
-        if !args.export_area_page {
-            if let Some(background) = args.background {
-                pixmap.fill(svg_to_skia_color(background));
-            }
-        }
-
         let ts = args.fit_to.fit_to_transform(tree.size());
 
         resvg::render_node(node, ts, &mut pixmap.as_mut());
@@ -743,10 +737,6 @@ fn render_svg(args: &Args, tree: &usvg::Tree) -> Result<tiny_skia::Pixmap, Strin
             let mut page_pixmap =
                 tiny_skia::Pixmap::new(size.width().ceil() as u32, size.height().ceil() as u32)
                     .ok_or("cannot create pixmap")?;
-
-            if let Some(background) = args.background {
-                page_pixmap.fill(svg_to_skia_color(background));
-            }
 
             page_pixmap.draw_pixmap(
                 bbox.x() as i32,
@@ -771,10 +761,6 @@ fn render_svg(args: &Args, tree: &usvg::Tree) -> Result<tiny_skia::Pixmap, Strin
             tiny_skia::Pixmap::new(size.width().ceil() as u32, size.height().ceil() as u32)
                 .ok_or("cannot create pixmap")?;
 
-        if let Some(background) = args.background {
-            pixmap.fill(svg_to_skia_color(background));
-        }
-
         let ts = args.fit_to.fit_to_transform(tree.size());
 
         resvg::render(tree, ts, &mut pixmap.as_mut());
@@ -785,6 +771,11 @@ fn render_svg(args: &Args, tree: &usvg::Tree) -> Result<tiny_skia::Pixmap, Strin
             pixmap
         }
     };
+
+    // Keep the output background out of the SVG's blend operations.
+    if let Some(background) = args.background {
+        draw_background(&mut img, background);
+    }
 
     if args.perf {
         let elapsed = now.elapsed().as_micros() as f64 / 1000.0;
@@ -840,8 +831,21 @@ fn fit_to_rect(r: tiny_skia::IntRect, bounds: tiny_skia::IntRect) -> tiny_skia::
     tiny_skia::IntRect::from_ltrb(left, top, right, bottom).unwrap()
 }
 
-fn svg_to_skia_color(color: svgtypes::Color) -> tiny_skia::Color {
-    tiny_skia::Color::from_rgba8(color.red, color.green, color.blue, color.alpha)
+fn draw_background(pixmap: &mut tiny_skia::Pixmap, color: svgtypes::Color) {
+    let mut paint = tiny_skia::Paint {
+        blend_mode: tiny_skia::BlendMode::DestinationOver,
+        anti_alias: false,
+        ..tiny_skia::Paint::default()
+    };
+    paint.set_color_rgba8(color.red, color.green, color.blue, color.alpha);
+
+    let rect = tiny_skia::IntRect::from_xywh(0, 0, pixmap.width(), pixmap.height()).unwrap();
+    pixmap.fill_rect(
+        rect.to_rect(),
+        &paint,
+        tiny_skia::Transform::identity(),
+        None,
+    );
 }
 
 /// A simple stderr logger.
