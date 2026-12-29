@@ -16,10 +16,15 @@ pub(crate) fn render_nodes(
     pixmap: &mut tiny_skia::PixmapMut,
 ) {
     for node in parent.children() {
+        let transform = match node {
+            usvg::Node::Group(group) => transform.pre_concat(group.transform()),
+            _ => transform,
+        };
         render_node(node, ctx, transform, pixmap);
     }
 }
 
+// The transform already includes the node's own transform.
 pub(crate) fn render_node(
     node: &usvg::Node,
     ctx: &Context,
@@ -54,8 +59,6 @@ fn render_group(
     transform: tiny_skia::Transform,
     pixmap: &mut tiny_skia::PixmapMut,
 ) -> Option<()> {
-    let transform = transform.pre_concat(group.transform());
-
     if !group.should_isolate() {
         render_nodes(group, ctx, transform, pixmap);
         return Some(());
@@ -197,6 +200,36 @@ fn convert_blend_mode(mode: usvg::BlendMode) -> tiny_skia::BlendMode {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn render_node_preserves_ancestor_transforms() {
+        use tiny_skia::{IntRect, Pixmap, Transform};
+
+        let svg = r#"<svg width="36" height="24" viewBox="0 0 18 12">
+            <g transform="translate(5 2)">
+                <g id="part" transform="scale(2 3)">
+                    <path id="shape" d="M1 1h3v1H2v1H1z"/>
+                </g>
+            </g>
+        </svg>"#;
+        let tree =
+            usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
+                .unwrap();
+        let ts = Transform::from_scale(2.0, 2.0);
+        let mut page = Pixmap::new(72, 48).unwrap();
+        crate::render(&tree, ts, &mut page.as_mut());
+
+        // The viewBox and the caller each double the size of the transformed path.
+        let expected = page
+            .clone_rect(IntRect::from_xywh(28, 20, 24, 24).unwrap())
+            .unwrap();
+        assert_eq!(expected.pixel(0, 0).unwrap().alpha(), 255);
+
+        for id in ["part", "shape"] {
+            let mut image = Pixmap::new(24, 24).unwrap();
+            crate::render_node(tree.node_by_id(id).unwrap(), ts, &mut image.as_mut()).unwrap();
+            assert_eq!(image, expected, "{id}");
+        }
+    }
 
     // Derived from https://github.com/servo/servo/issues/42258.
     #[test]

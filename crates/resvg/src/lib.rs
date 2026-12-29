@@ -46,10 +46,11 @@ pub fn render(
     render::render_nodes(tree.root(), &ctx, transform, pixmap);
 }
 
-/// Renders a node onto the pixmap.
+/// Renders a node onto the pixmap with its ancestor transforms.
 ///
-/// `transform` will be used as a root transform.
-/// Can be used to position SVG inside the `pixmap`.
+/// With an identity `transform`, the top-left corner of the node's absolute layer
+/// bounding box maps to the pixmap origin. Use `transform` to scale or position
+/// the result.
 ///
 /// The expected pixmap size can be retrieved from `usvg::Node::abs_layer_bounding_box()`.
 ///
@@ -65,7 +66,10 @@ pub fn render_node(
 
     let max_bbox = max_filter_bbox(pixmap.width(), pixmap.height());
 
-    transform = transform.pre_translate(-bbox.x(), -bbox.y());
+    // The layer bounds are in canvas coordinates, including all ancestor transforms.
+    transform = transform
+        .pre_translate(-bbox.x(), -bbox.y())
+        .pre_concat(node.abs_transform());
 
     let ctx = render::Context {
         max_bbox,
