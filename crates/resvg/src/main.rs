@@ -596,6 +596,7 @@ fn parse_args() -> Result<Args, String> {
         text_rendering: args.text_rendering,
         image_rendering: args.image_rendering,
         default_size,
+        viewport_size: None,
         max_depth: DEFAULT_MAX_DEPTH,
         style_sheet,
     };
