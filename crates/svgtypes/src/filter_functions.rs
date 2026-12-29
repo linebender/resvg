@@ -492,4 +492,13 @@ mod tests {
         assert_eq!(parser.next().unwrap().unwrap(), FilterValue::Url("b"));
         assert!(parser.next().is_none());
     }
+
+    #[test]
+    fn invalid_quoted_filter_urls() {
+        for input in ["url('#')", "url('#id\")", "url('external.svg#id')"] {
+            let mut parser = FilterValueListParser::from(input);
+            assert!(parser.next().unwrap().is_err());
+            assert!(parser.next().is_none());
+        }
+    }
 }
