@@ -169,49 +169,12 @@ impl StrTrim for String {
 /// - spaces trimming
 fn trim_text_nodes(text_elem_id: NodeId, xmlspace: XmlSpace, doc: &mut Document) {
     let mut nodes = Vec::new(); // TODO: allocate only once
-    collect_text_nodes(doc.get(text_elem_id), 0, &mut nodes);
+    let has_preserved_space = collect_text_nodes(doc.get(text_elem_id), 0, xmlspace, &mut nodes);
 
-    // `trim` method has already collapsed all spaces into a single one,
-    // so we have to check only for one leading or trailing space.
-
-    if nodes.len() == 1 {
-        // Process element with a single text node child.
-
-        let node_id = nodes[0].0;
-
-        if xmlspace == XmlSpace::Default {
-            if let NodeKind::Text(ref mut text) = doc.nodes[node_id.get_usize()].kind {
-                match text.len() {
-                    0 => {} // An empty string. Do nothing.
-                    1 => {
-                        // If string has only one character and it's a space - clear this string.
-                        if text.as_bytes()[0] == b' ' {
-                            text.clear();
-                        }
-                    }
-                    _ => {
-                        // 'text' has at least 2 bytes, so indexing is safe.
-                        let c1 = text.as_bytes()[0];
-                        let c2 = text.as_bytes()[text.len() - 1];
-
-                        if c1 == b' ' {
-                            text.remove_first_space();
-                        }
-
-                        if c2 == b' ' {
-                            text.remove_last_space();
-                        }
-                    }
-                }
-            }
-        } else {
-            // Do nothing when xml:space=preserve.
-        }
+    if !has_preserved_space {
+        trim_default_spaces(&nodes, doc);
     } else if nodes.len() > 1 {
-        // Process element with many text node children.
-
-        // We manage all text nodes as a single text node
-        // and trying to remove duplicated spaces across nodes.
+        // Resolve spaces between nodes with mixed xml:space modes.
         //
         // For example    '<text>Text <tspan> text </tspan> text</text>'
         // is the same is '<text>Text <tspan>text</tspan> text</text>'
@@ -333,14 +296,64 @@ fn trim_text_nodes(text_elem_id: NodeId, xmlspace: XmlSpace, doc: &mut Document)
     // TODO: find a way to remove all empty text nodes
 }
 
-fn collect_text_nodes(parent: SvgNode, depth: usize, nodes: &mut Vec<(NodeId, usize)>) {
+// Each node already has at most one space at either end. Empty spans can
+// split indentation across many nodes, so compare only nodes that kept text.
+fn trim_default_spaces(nodes: &[(NodeId, usize)], doc: &mut Document) {
+    fn text_mut<'a>(doc: &'a mut Document, id: NodeId) -> &'a mut String {
+        let NodeKind::Text(ref mut text) = doc.nodes[id.get_usize()].kind else {
+            unreachable!()
+        };
+        text
+    }
+
+    let mut previous = None;
+    for &(id, depth) in nodes {
+        if doc.get(id).text().starts_with(' ') {
+            match previous {
+                None => text_mut(doc, id).remove_first_space(),
+                Some((prev, prev_depth)) if doc.get(prev).text().ends_with(' ') => {
+                    // Keep the separator outside a nested span or textPath.
+                    if prev_depth < depth {
+                        text_mut(doc, id).remove_first_space();
+                    } else {
+                        text_mut(doc, prev).remove_last_space();
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if !doc.get(id).text().is_empty() {
+            previous = Some((id, depth));
+        }
+    }
+
+    if let Some((id, _)) = previous {
+        let text = text_mut(doc, id);
+        if text.ends_with(' ') {
+            text.remove_last_space();
+        }
+    }
+}
+
+/// Returns whether any text node uses xml:space="preserve".
+fn collect_text_nodes(
+    parent: SvgNode,
+    depth: usize,
+    space: XmlSpace,
+    nodes: &mut Vec<(NodeId, usize)>,
+) -> bool {
+    let mut has_preserved_space = false;
     for child in parent.children() {
         if child.is_text() {
             nodes.push((child.id, depth));
+            has_preserved_space |= space == XmlSpace::Preserve;
         } else if child.is_element() {
-            collect_text_nodes(child, depth + 1, nodes);
+            let space = get_xmlspace(child.doc, child.id, space);
+            has_preserved_space |= collect_text_nodes(child, depth + 1, space, nodes);
         }
     }
+    has_preserved_space
 }
 
 fn trim_text(text: &str, space: XmlSpace) -> String {
