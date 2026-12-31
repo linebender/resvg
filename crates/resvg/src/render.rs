@@ -77,9 +77,17 @@ fn render_group(
     };
     let inv_rest = rest.invert()?;
 
+    let max_bbox = ctx.max_bbox.to_rect().transform(inv_rest)?.round_out()?;
+    // Keep the original sampling coordinates when compositing a rotated or
+    // skewed layer. Bilinear sampling is sensitive to a change of origin.
+    let needed_bbox = if rest.is_identity() {
+        ctx.needed_bbox
+    } else {
+        max_bbox
+    };
     let layer_ctx = Context {
-        max_bbox: ctx.max_bbox.to_rect().transform(inv_rest)?.round_out()?,
-        needed_bbox: ctx.needed_bbox.to_rect().transform(inv_rest)?.round_out()?,
+        max_bbox,
+        needed_bbox,
     };
     let (layer, ibbox) = render_layer(group, &layer_ctx, inv_rest.pre_concat(transform))?;
 
@@ -109,15 +117,16 @@ fn render_layer(
 ) -> Option<(tiny_skia::Pixmap, tiny_skia::IntRect)> {
     let bbox = group.layer_bounding_box()?.transform(transform)?;
 
-    let mut ibbox = if group.filters().is_empty() {
+    let layer = if group.filters().is_empty() {
         // Convert group bbox into an integer one, expanding each side outwards by 2px
         // to make sure that anti-aliased pixels would not be clipped.
-        tiny_skia::IntRect::from_xywh(
+        let layer = tiny_skia::IntRect::from_xywh(
             (bbox.x().floor() as i32).checked_sub(2)?,
             (bbox.y().floor() as i32).checked_sub(2)?,
             (bbox.width().ceil() as u32).checked_add(4)?,
             (bbox.height().ceil() as u32).checked_add(4)?,
-        )?
+        )?;
+        crate::geom::fit_to_rect(layer, ctx.needed_bbox)?
     } else {
         // The bounding box for groups with filters is special and should not be expanded by 2px,
         // because it's already acting as a clipping region.
@@ -127,39 +136,41 @@ fn render_layer(
         crate::geom::fit_to_rect(bbox.to_rect().round_out()?, ctx.max_bbox)?
     };
 
-    // Without filters, every pixel of the layer only affects the same pixel of the target,
-    // so the parts that don't contribute to the final image can be skipped.
-    if group.filters().is_empty() {
-        ibbox = crate::geom::fit_to_rect(ibbox, ctx.needed_bbox)?;
+    let ibbox = if group.filters().is_empty() {
+        layer
+    } else {
+        crate::filter::layer_bounds(group, transform, layer, ctx.needed_bbox)?
+    };
+
+    let local = |rect: tiny_skia::IntRect| {
+        let transform = transform.post_translate(-(rect.x() as f32), -(rect.y() as f32));
+        let ctx = Context {
+            max_bbox: ctx.max_bbox.translate(-rect.x(), -rect.y())?,
+            needed_bbox: tiny_skia::IntRect::from_xywh(0, 0, rect.width(), rect.height())?,
+        };
+        Some((ctx, transform))
+    };
+
+    let needs_source = group
+        .filters()
+        .first()
+        .is_none_or(|f| crate::filter::needs_source(f));
+    let source = if needs_source { layer } else { ibbox };
+    let (mut ctx, mut transform) = local(source)?;
+    let mut sub_pixmap = tiny_skia::Pixmap::new(source.width(), source.height())
+        .log_none(|| log::warn!("Failed to allocate a group layer for: {:?}.", source))?;
+    if needs_source {
+        // Cropping paths before rasterization can change the antialiasing of curves
+        // even well inside the crop. Keep their original clip, then crop the pixels.
+        render_nodes(group, &ctx, transform, &mut sub_pixmap.as_mut());
+        if source != ibbox {
+            (ctx, transform) = local(ibbox)?;
+            sub_pixmap = sub_pixmap.clone_rect(ibbox.translate(-source.x(), -source.y())?)?;
+        }
     }
 
-    let shift_ts = {
-        // Original shift.
-        let mut dx = bbox.x();
-        let mut dy = bbox.y();
-
-        // Account for subpixel positioned layers.
-        dx -= bbox.x() - ibbox.x() as f32;
-        dy -= bbox.y() - ibbox.y() as f32;
-
-        tiny_skia::Transform::from_translate(-dx, -dy)
-    };
-
-    let transform = shift_ts.pre_concat(transform);
-    let ctx = &Context {
-        max_bbox: ctx.max_bbox.translate(-ibbox.x(), -ibbox.y())?,
-        needed_bbox: tiny_skia::IntRect::from_xywh(0, 0, ibbox.width(), ibbox.height())?,
-    };
-
-    let mut sub_pixmap = tiny_skia::Pixmap::new(ibbox.width(), ibbox.height())
-        .log_none(|| log::warn!("Failed to allocate a group layer for: {:?}.", ibbox))?;
-
-    render_nodes(group, ctx, transform, &mut sub_pixmap.as_mut());
-
-    if !group.filters().is_empty() {
-        for filter in group.filters() {
-            crate::filter::apply(filter, transform, &mut sub_pixmap);
-        }
+    for filter in group.filters() {
+        crate::filter::apply(filter, transform, &mut sub_pixmap);
     }
 
     if let Some(clip_path) = group.clip_path() {
@@ -167,7 +178,7 @@ fn render_layer(
     }
 
     if let Some(mask) = group.mask() {
-        crate::mask::apply(mask, ctx, transform, &mut sub_pixmap);
+        crate::mask::apply(mask, &ctx, transform, &mut sub_pixmap);
     }
 
     Some((sub_pixmap, ibbox))
@@ -197,6 +208,72 @@ fn convert_blend_mode(mode: usvg::BlendMode) -> tiny_skia::BlendMode {
 
 #[cfg(test)]
 mod tests {
+    use tiny_skia::{IntRect, Pixmap, Transform};
+
+    fn filtered_group(primitives: &str) -> usvg::Tree {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
+            <filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+                {primitives}
+            </filter>
+            <g filter="url(#f)">
+                <rect x="32" y="50" width="50" height="135" fill="blue"/>
+                <rect x="109" y="91" width="100" height="80" fill="orange"/>
+            </g>
+        </svg>"#
+        );
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap()
+    }
+
+    #[test]
+    fn filtered_layer_size() {
+        let layer = IntRect::from_xywh(0, 0, 256, 256).unwrap();
+        let tile = IntRect::from_xywh(87, 73, 107, 103).unwrap();
+        let bounds = |primitives| {
+            let tree = filtered_group(primitives);
+            let usvg::Node::Group(group) = &tree.root().children()[0] else {
+                panic!()
+            };
+            crate::filter::layer_bounds(group, Transform::identity(), layer, tile).unwrap()
+        };
+
+        assert_eq!(bounds("<feTurbulence/>"), tile);
+        let blur = bounds(r#"<feGaussianBlur stdDeviation="7"/>"#);
+        assert!(blur.contains(&tile));
+        assert_ne!(blur, layer);
+        assert_eq!(bounds("<feTile/>"), layer);
+    }
+
+    #[test]
+    fn filtered_tile_matches_full_render() {
+        for primitives in [
+            r#"<feGaussianBlur stdDeviation="7 3"/>"#,
+            r#"<feDropShadow dx="23" dy="-17" stdDeviation="4"/>"#,
+            r#"<feOffset dx="19" dy="-24"/><feMorphology operator="dilate" radius="4"/>
+               <feGaussianBlur stdDeviation="5"/><feBlend in2="SourceGraphic"/>"#,
+            r#"<feTurbulence baseFrequency="0.25" numOctaves="2"/><feColorMatrix type="saturate" values="0.5"/>"#,
+        ] {
+            let tree = filtered_group(primitives);
+            let mut full = Pixmap::new(256, 256).unwrap();
+            crate::render(&tree, Transform::identity(), &mut full.as_mut());
+            // Neither coordinate is aligned with the blur's downsampling grid.
+            let mut tile = Pixmap::new(107, 103).unwrap();
+            crate::render(
+                &tree,
+                Transform::from_translate(-87.0, -73.0),
+                &mut tile.as_mut(),
+            );
+            for y in 0..tile.height() {
+                for x in 0..tile.width() {
+                    assert_eq!(
+                        tile.pixel(x, y),
+                        full.pixel(x + 87, y + 73),
+                        "{primitives} at {x},{y}"
+                    );
+                }
+            }
+        }
+    }
 
     // Derived from https://github.com/servo/servo/issues/42258.
     #[test]
