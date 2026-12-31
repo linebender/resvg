@@ -142,6 +142,7 @@ fn render_layer(
         crate::filter::layer_bounds(group, transform, layer, ctx.needed_bbox)?
     };
 
+    let visible = ctx.needed_bbox.intersect(&ibbox)?;
     let local = |rect: tiny_skia::IntRect| {
         let transform = transform.post_translate(-(rect.x() as f32), -(rect.y() as f32));
         let ctx = Context {
@@ -151,26 +152,35 @@ fn render_layer(
         Some((ctx, transform))
     };
 
-    let needs_source = group
-        .filters()
-        .first()
-        .is_none_or(|f| crate::filter::needs_source(f));
-    let source = if needs_source { layer } else { ibbox };
-    let (mut ctx, mut transform) = local(source)?;
-    let mut sub_pixmap = tiny_skia::Pixmap::new(source.width(), source.height())
-        .log_none(|| log::warn!("Failed to allocate a group layer for: {:?}.", source))?;
-    if needs_source {
-        // Cropping paths before rasterization can change the antialiasing of curves
-        // even well inside the crop. Keep their original clip, then crop the pixels.
-        render_nodes(group, &ctx, transform, &mut sub_pixmap.as_mut());
-        if source != ibbox {
-            (ctx, transform) = local(ibbox)?;
-            sub_pixmap = sub_pixmap.clone_rect(ibbox.translate(-source.x(), -source.y())?)?;
-        }
-    }
+    let (ctx, transform) = local(ibbox)?;
+    let mut sub_pixmap = if let Some(first) = group.filters().first()
+        && !crate::filter::needs_source(first)
+    {
+        new_layer(ibbox)?
+    } else if layer != ibbox {
+        // Cropping a path can change its antialiasing even well inside the
+        // crop. Preserve the original clip and crop the rasterized pixels.
+        let (source_ctx, source_ts) = local(layer)?;
+        let crop = ibbox.translate(-layer.x(), -layer.y())?;
+        render_cropped_source(group, &source_ctx, source_ts, crop)?
+    } else {
+        let mut pixmap = new_layer(layer)?;
+        render_nodes(group, &ctx, transform, &mut pixmap.as_mut());
+        pixmap
+    };
 
-    for filter in group.filters() {
-        crate::filter::apply(filter, transform, &mut sub_pixmap);
+    if let Some((last, filters)) = group.filters().split_last() {
+        for filter in filters {
+            crate::filter::apply(filter, transform, &mut sub_pixmap, None);
+        }
+        // Only the last filter can discard the input margin. Earlier filters
+        // may have to supply pixels outside the visible area to the next one.
+        let output = if visible != ibbox && group.mask().is_none() && group.clip_path().is_none() {
+            visible.translate(-ibbox.x(), -ibbox.y())
+        } else {
+            None
+        };
+        crate::filter::apply(last, transform, &mut sub_pixmap, output);
     }
 
     if let Some(clip_path) = group.clip_path() {
@@ -182,6 +192,73 @@ fn render_layer(
     }
 
     Some((sub_pixmap, ibbox))
+}
+
+fn new_layer(bounds: tiny_skia::IntRect) -> Option<tiny_skia::Pixmap> {
+    tiny_skia::Pixmap::new(bounds.width(), bounds.height())
+        .log_none(|| log::warn!("Failed to allocate a group layer for: {:?}.", bounds))
+}
+
+fn render_cropped_source(
+    group: &usvg::Group,
+    ctx: &Context,
+    transform: tiny_skia::Transform,
+    crop: tiny_skia::IntRect,
+) -> Option<tiny_skia::Pixmap> {
+    // A lone child with opacity normally composites onto transparent black.
+    // Copy just the overlap with the filter input and apply its opacity there,
+    // avoiding a second full-size layer and a texture lookup for every pixel.
+    let (pixels, bounds, opacity) = if let [usvg::Node::Group(child)] = group.children()
+        && child.opacity() != usvg::Opacity::ONE
+        && child.blend_mode() == usvg::BlendMode::Normal
+        && child.filters().is_empty()
+        && child.mask().is_none()
+        && child.clip_path().is_none()
+    {
+        let ts = transform.pre_concat(child.transform());
+        let Some((pixels, bounds)) = render_layer(child, ctx, ts) else {
+            return new_layer(crop);
+        };
+        (pixels, bounds, child.opacity())
+    } else {
+        let mut pixels = new_layer(ctx.needed_bbox)?;
+        render_nodes(group, ctx, transform, &mut pixels.as_mut());
+        (pixels, ctx.needed_bbox, usvg::Opacity::ONE)
+    };
+
+    let mut source = new_layer(crop)?;
+    let Some(area) = bounds.intersect(&crop) else {
+        return Some(source);
+    };
+    let from = area.translate(-bounds.x(), -bounds.y())?;
+    let to = area.translate(-crop.x(), -crop.y())?;
+    let src = pixels
+        .pixels()
+        .chunks_exact(bounds.width() as usize)
+        .skip(from.y() as usize);
+    let dst = source
+        .pixels_mut()
+        .chunks_exact_mut(crop.width() as usize)
+        .skip(to.y() as usize);
+    for (src, dst) in src.zip(dst).take(area.height() as usize) {
+        dst[to.left() as usize..to.right() as usize]
+            .copy_from_slice(&src[from.left() as usize..from.right() as usize]);
+    }
+
+    if opacity != usvg::Opacity::ONE {
+        let mut paint = tiny_skia::Paint {
+            blend_mode: tiny_skia::BlendMode::DestinationIn,
+            // Match the precision of the pattern shader in render_group.
+            force_hq_pipeline: true,
+            anti_alias: false,
+            ..tiny_skia::Paint::default()
+        };
+        let mut color = tiny_skia::Color::BLACK;
+        color.set_alpha(opacity.get());
+        paint.set_color(color);
+        source.fill_rect(to.to_rect(), &paint, tiny_skia::Transform::identity(), None);
+    }
+    Some(source)
 }
 
 fn convert_blend_mode(mode: usvg::BlendMode) -> tiny_skia::BlendMode {
@@ -211,15 +288,20 @@ mod tests {
     use tiny_skia::{IntRect, Pixmap, Transform};
 
     fn filtered_group(primitives: &str) -> usvg::Tree {
+        filtered_content(
+            primitives,
+            r#"<rect x="32" y="50" width="50" height="135" fill="blue"/>
+                <rect x="109" y="91" width="100" height="80" fill="orange"/>"#,
+        )
+    }
+
+    fn filtered_content(primitives: &str, content: &str) -> usvg::Tree {
         let svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
             <filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
                 {primitives}
             </filter>
-            <g filter="url(#f)">
-                <rect x="32" y="50" width="50" height="135" fill="blue"/>
-                <rect x="109" y="91" width="100" height="80" fill="orange"/>
-            </g>
+            <g filter="url(#f)">{content}</g>
         </svg>"#
         );
         usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap()
@@ -248,29 +330,49 @@ mod tests {
     fn filtered_tile_matches_full_render() {
         for primitives in [
             r#"<feGaussianBlur stdDeviation="7 3"/>"#,
+            r#"<feGaussianBlur stdDeviation="5" x="115" y="83" width="50" height="70"/>"#,
+            r#"<feGaussianBlur in="SourceAlpha" stdDeviation="5"/>"#,
             r#"<feDropShadow dx="23" dy="-17" stdDeviation="4"/>"#,
             r#"<feOffset dx="19" dy="-24"/><feMorphology operator="dilate" radius="4"/>
                <feGaussianBlur stdDeviation="5"/><feBlend in2="SourceGraphic"/>"#,
             r#"<feTurbulence baseFrequency="0.25" numOctaves="2"/><feColorMatrix type="saturate" values="0.5"/>"#,
         ] {
-            let tree = filtered_group(primitives);
-            let mut full = Pixmap::new(256, 256).unwrap();
-            crate::render(&tree, Transform::identity(), &mut full.as_mut());
-            // Neither coordinate is aligned with the blur's downsampling grid.
-            let mut tile = Pixmap::new(107, 103).unwrap();
-            crate::render(
-                &tree,
-                Transform::from_translate(-87.0, -73.0),
-                &mut tile.as_mut(),
-            );
-            for y in 0..tile.height() {
-                for x in 0..tile.width() {
-                    assert_eq!(
-                        tile.pixel(x, y),
-                        full.pixel(x + 87, y + 73),
-                        "{primitives} at {x},{y}"
-                    );
-                }
+            check_tile(&filtered_group(primitives), primitives);
+        }
+    }
+
+    #[test]
+    fn blurred_opacity_group_matches_full_render() {
+        // Exercise both sides of the crop and the rounding of 0.3 * 255.
+        for content in [
+            r#"<circle cx="84" cy="108" r="69.75" opacity="0.3" fill="white"/>"#,
+            r#"<g opacity="0.5" transform="translate(1.5 0)">
+                <rect width="256" height="256" fill="blue"/>
+                <circle cx="146" cy="163" r="64.5" fill="orange"/>
+            </g>"#,
+        ] {
+            let tree = filtered_content(r#"<feGaussianBlur stdDeviation="7"/>"#, content);
+            check_tile(&tree, content);
+        }
+    }
+
+    fn check_tile(tree: &usvg::Tree, case: &str) {
+        let mut full = Pixmap::new(256, 256).unwrap();
+        crate::render(tree, Transform::identity(), &mut full.as_mut());
+        // Neither coordinate is aligned with the blur's downsampling grid.
+        let mut tile = Pixmap::new(107, 103).unwrap();
+        crate::render(
+            tree,
+            Transform::from_translate(-87.0, -73.0),
+            &mut tile.as_mut(),
+        );
+        for y in 0..tile.height() {
+            for x in 0..tile.width() {
+                assert_eq!(
+                    tile.pixel(x, y),
+                    full.pixel(x + 87, y + 73),
+                    "{case} at {x},{y}"
+                );
             }
         }
     }

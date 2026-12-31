@@ -142,6 +142,7 @@ pub(crate) fn apply(
     filter: &usvg::filter::Filter,
     ts: tiny_skia::Transform,
     source: &mut tiny_skia::Pixmap,
+    output: Option<tiny_skia::IntRect>,
 ) {
     let (sx, sy) = ts.get_scale();
     let transform = filtra::Transform::new(sx, sy, ts.tx, ts.ty);
@@ -149,6 +150,8 @@ pub(crate) fn apply(
     let (width, height) = (source.width(), source.height());
     let pixmap = cpu::PixmapMut::from_data(source.data_mut(), width, height);
     let mut pool = cpu::BufferPool::new(0);
+    let restricted = output.and_then(|rect| visible_blur(filter, transform, rect));
+    let filter = restricted.as_ref().unwrap_or(filter);
     filtra::apply(
         filter,
         pixmap,
@@ -158,6 +161,41 @@ pub(crate) fn apply(
             render_image(root, subregion, transform, rect, data);
         },
     );
+}
+
+// Leave the filter region (and hence SourceGraphic) intact. Constraining the
+// blur's output lets Filtra skip upsampling and color conversion in the margin.
+fn visible_blur(
+    filter: &usvg::filter::Filter,
+    ts: filtra::Transform,
+    output: tiny_skia::IntRect,
+) -> Option<ft::Filter<usvg::Group>> {
+    let [node] = filter.nodes() else { return None };
+    if !matches!(node.primitive, ft::Primitive::GaussianBlur(_))
+        || node.subregion != ft::Subregion::default()
+    {
+        return None;
+    }
+
+    let region = ft::Rect::new(
+        (output.x() as f32 - ts.tx) / ts.sx,
+        (output.y() as f32 - ts.ty) / ts.sy,
+        output.width() as f32 / ts.sx,
+        output.height() as f32 / ts.sy,
+    );
+    // At extreme scales, rounding the user-space rectangle can lose pixels.
+    if !((region.x * ts.sx + ts.tx).floor() <= output.left() as f32
+        && (region.y * ts.sy + ts.ty).floor() <= output.top() as f32
+        && ((region.x + region.width) * ts.sx + ts.tx).ceil() >= output.right() as f32
+        && ((region.y + region.height) * ts.sy + ts.ty).ceil() >= output.bottom() as f32)
+    {
+        return None;
+    }
+    let mut blur = ft::Filter::new(filter.region);
+    let mut node = node.clone();
+    node.subregion = region.into();
+    blur.push(node);
+    Some(blur)
 }
 
 fn render_image(
