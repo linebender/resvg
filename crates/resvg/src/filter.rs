@@ -14,6 +14,7 @@ pub(crate) fn needs_source(filter: &usvg::filter::Filter) -> bool {
 }
 
 /// Limit a filtered layer to the output and all the intermediate pixels it can read.
+/// `transform` maps user coordinates into the original, uncropped layer.
 /// Filtra runs the whole chain in a single pixmap. Walking backwards and keeping the
 /// union at each step also covers branches that read an earlier result or SourceGraphic.
 pub(crate) fn layer_bounds(
@@ -76,12 +77,38 @@ pub(crate) fn layer_bounds(
         }
     }
 
+    let left = x.aligned_start(layer.left());
+    let top = y.aligned_start(layer.top());
+    let dx = (left - layer.left()) as f32;
+    let dy = (top - layer.top()) as f32;
+    if dx != 0.0 || dy != 0.0 {
+        // Filtra rounds the transformed edges out to whole pixels. Moving the
+        // origin can change that rounding for edges close to a pixel boundary.
+        let unchanged = |rect: ft::Rect| {
+            same_edges(rect.x, rect.width, sx, transform.tx, dx)
+                && same_edges(rect.y, rect.height, sy, transform.ty, dy)
+        };
+        for filter in group.filters() {
+            if !unchanged(filter.region) || !filter.subregions().into_iter().all(unchanged) {
+                return Some(layer);
+            }
+        }
+    }
+
     tiny_skia::IntRect::from_ltrb(
-        x.aligned_start(layer.left()),
-        y.aligned_start(layer.top()),
+        left,
+        top,
         x.end.min(layer.right()),
         y.end.min(layer.bottom()),
     )
+}
+
+fn same_edges(start: f32, size: f32, scale: f32, origin: f32, shift: f32) -> bool {
+    let end = (start + size) * scale;
+    let start = start * scale;
+    let shifted = origin - shift;
+    (start + origin).floor() - shift == (start + shifted).floor()
+        && (end + origin).ceil() - shift == (end + shifted).ceil()
 }
 
 /// Required columns or rows of the layer, in layer coordinates.

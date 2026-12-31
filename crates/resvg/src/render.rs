@@ -136,6 +136,9 @@ fn render_layer(
         crate::geom::fit_to_rect(bbox.to_rect().round_out()?, ctx.max_bbox)?
     };
 
+    // Keep the original layer's rounding before applying the integer crop.
+    // Even a subpixel shift can change the noise produced by feTurbulence.
+    let transform = transform.post_translate(-(layer.x() as f32), -(layer.y() as f32));
     let ibbox = if group.filters().is_empty() {
         layer
     } else {
@@ -144,7 +147,8 @@ fn render_layer(
 
     let visible = ctx.needed_bbox.intersect(&ibbox)?;
     let local = |rect: tiny_skia::IntRect| {
-        let transform = transform.post_translate(-(rect.x() as f32), -(rect.y() as f32));
+        let transform =
+            transform.post_translate((layer.x() - rect.x()) as f32, (layer.y() - rect.y()) as f32);
         let ctx = Context {
             max_bbox: ctx.max_bbox.translate(-rect.x(), -rect.y())?,
             needed_bbox: tiny_skia::IntRect::from_xywh(0, 0, rect.width(), rect.height())?,
@@ -338,6 +342,44 @@ mod tests {
             r#"<feTurbulence baseFrequency="0.25" numOctaves="2"/><feColorMatrix type="saturate" values="0.5"/>"#,
         ] {
             check_tile(&filtered_group(primitives), primitives);
+        }
+    }
+
+    #[test]
+    fn cropped_filter_keeps_fractional_origin() {
+        for effect in [
+            r#"<feTurbulence baseFrequency="0.54 0.32" numOctaves="2"/>"#,
+            r#"<feFlood x="4.9" y="4.8" width="60" height="80" flood-color="cyan"/>"#,
+        ] {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
+                <filter id="f" filterUnits="userSpaceOnUse" x="-64" y="-64" width="256" height="256">
+                    {effect}
+                </filter>
+                <rect width="100" height="100" filter="url(#f)"/>
+            </svg>"#
+            );
+            let tree =
+                usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+                    .unwrap();
+            // The filter starts 64 pixels before the tile on each axis.
+            // The flood should start at exactly (5, 5) in the tile.
+            let mut full = Pixmap::new(257, 257).unwrap();
+            crate::render(
+                &tree,
+                Transform::from_translate(64.1, 64.2),
+                &mut full.as_mut(),
+            );
+            let mut tile = Pixmap::new(100, 100).unwrap();
+            crate::render(
+                &tree,
+                Transform::from_translate(0.1, 0.2),
+                &mut tile.as_mut(),
+            );
+            let crop = full
+                .clone_rect(IntRect::from_xywh(64, 64, 100, 100).unwrap())
+                .unwrap();
+            assert_eq!(tile, crop, "{effect}");
         }
     }
 
