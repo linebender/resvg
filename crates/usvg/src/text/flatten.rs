@@ -41,13 +41,37 @@ fn push_outline_paths(
     }
 }
 
-pub(crate) fn flatten(text: &mut Text, fonts: &mut FontCache) -> Option<(Group, NonZeroRect)> {
-    let mut new_children = vec![];
+pub(crate) fn flatten(
+    text: &Text,
+    fonts: &mut FontCache,
+    sources: &[usize],
+) -> Option<(Group, NonZeroRect)> {
+    let mut group = Group {
+        id: text.id.clone(),
+        abs_transform: text.abs_transform,
+        ..Group::empty()
+    };
+    let mut groups = text.span_groups.iter().peekable();
+    let mut parents: Vec<(usize, Group)> = Vec::new();
 
     let abs_transform = text.abs_transform;
     let rendering_mode = resolve_rendering_mode(text);
 
-    for span in &text.layouted {
+    for (i, span) in text.layouted.iter().enumerate() {
+        // Group the positioned outlines, including decorations and color glyphs.
+        // Starting a separate layout for each effect would break shaping and anchoring.
+        if let Some(&source) = sources.get(i) {
+            while parents.last().is_some_and(|(end, _)| *end <= source) {
+                group = finish_group(group, parents.pop().unwrap().1);
+            }
+            while let Some(span_group) = groups.next_if(|g| g.range.start <= source) {
+                if span_group.range.contains(&source) {
+                    parents.push((span_group.range.end, group));
+                    group = span_group.effects.clone();
+                }
+            }
+        }
+        let new_children = &mut group.children;
         if let Some(path) = span.overline.as_ref() {
             let mut path = path.clone();
             path.rendering_mode = rendering_mode;
@@ -92,7 +116,7 @@ pub(crate) fn flatten(text: &mut Text, fonts: &mut FontCache) -> Option<(Group, 
                 push_outline_paths(
                     span,
                     &mut span_builder,
-                    &mut new_children,
+                    new_children,
                     rendering_mode,
                     abs_transform,
                 );
@@ -110,7 +134,7 @@ pub(crate) fn flatten(text: &mut Text, fonts: &mut FontCache) -> Option<(Group, 
                 push_outline_paths(
                     span,
                     &mut span_builder,
-                    &mut new_children,
+                    new_children,
                     rendering_mode,
                     abs_transform,
                 );
@@ -148,7 +172,7 @@ pub(crate) fn flatten(text: &mut Text, fonts: &mut FontCache) -> Option<(Group, 
         push_outline_paths(
             span,
             &mut span_builder,
-            &mut new_children,
+            new_children,
             rendering_mode,
             abs_transform,
         );
@@ -160,15 +184,15 @@ pub(crate) fn flatten(text: &mut Text, fonts: &mut FontCache) -> Option<(Group, 
         }
     }
 
-    let mut group = Group {
-        id: text.id.clone(),
-        ..Group::empty()
-    };
-
-    for child in new_children {
-        group.children.push(child);
+    while let Some((_, parent)) = parents.pop() {
+        group = finish_group(group, parent);
     }
 
     let stroke_bbox = group.stroke_bounding_box()?.to_non_zero_rect()?;
     Some((group, stroke_bbox))
+}
+
+fn finish_group(child: Group, mut parent: Group) -> Group {
+    parent.children.push(Node::Group(Box::new(child)));
+    parent
 }

@@ -1013,6 +1013,10 @@ impl Node {
             // Hor/ver path without stroke can return None. This is expected.
             Node::Path(path) => path.abs_bounding_box()?.to_non_zero_rect(),
             Node::Image(image) => image.abs_bounding_box().to_non_zero_rect(),
+            #[cfg(feature = "text")]
+            Node::Text(text) if text.has_inline_filters() => {
+                text.flattened.abs_layer_bounding_box()
+            }
             Node::Text(text) => cfg!(feature = "text")
                 .then_some(text.abs_bounding_box)?
                 .to_non_zero_rect(),
@@ -1232,8 +1236,7 @@ impl Group {
     /// This is the bounding box `resvg` will later use to allocate layers/pixmaps
     /// during isolated groups rendering.
     ///
-    /// Only groups have it, because only groups can have filters.
-    /// For other nodes layer bounding box is the same as stroke bounding box.
+    /// Text with inline effects contributes the layer bounds of its flattened groups.
     ///
     /// Unlike other bounding boxes, cannot have zero size.
     pub fn layer_bounding_box(&self) -> Option<NonZeroRect> {
@@ -1957,7 +1960,11 @@ impl Group {
                     .layer_bounding_box()
                     .and_then(|r| r.transform(group.transform))
                     .map(|r| r.to_rect()),
-                // Not a group - no need to transform.
+                // Filters on inline text can paint outside the glyph outlines.
+                #[cfg(feature = "text")]
+                Node::Text(text) if text.has_inline_filters() => {
+                    text.flattened.layer_bounding_box().map(|r| r.to_rect())
+                }
                 _ => child.stroke_bounding_box(),
             })?;
             // Nothing outside the clip path is visible. Filtered groups use their filter

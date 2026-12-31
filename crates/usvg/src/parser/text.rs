@@ -106,7 +106,7 @@ pub(crate) fn convert(
     let rotate_list = resolve_rotate_list(text_node);
     let writing_mode = convert_writing_mode(text_node);
 
-    let chunks = collect_text_chunks(text_node, &pos_list, state, cache);
+    let collected = collect_text_chunks(text_node, &pos_list, state, cache);
 
     let rendering_mode: TextRendering = text_node
         .find_attribute(AId::TextRendering)
@@ -128,9 +128,11 @@ pub(crate) fn convert(
         dy: pos_list.iter().map(|v| v.dy.unwrap_or(0.0)).collect(),
         rotate: rotate_list,
         writing_mode,
-        chunks,
+        chunks: collected.chunks,
+        #[cfg(feature = "writer")]
+        span_groups: Vec::new(),
         abs_transform: parent.abs_transform,
-        // All fields below will be reset by `text_to_paths`.
+        // Set during layout and flattening.
         bounding_box: dummy,
         abs_bounding_box: dummy,
         stroke_bounding_box: dummy,
@@ -143,14 +145,49 @@ pub(crate) fn convert(
     #[cfg(feature = "text")]
     let mut text = text;
     #[cfg(feature = "text")]
-    if text::convert(&mut text, state.resolvers.font, cache).is_none() {
-        return;
+    {
+        let mut sources = Vec::new();
+        let Some(bbox) = text::layout(
+            &mut text,
+            state.resolvers.font,
+            cache,
+            (!collected.groups.is_empty()).then_some(&mut sources),
+        ) else {
+            return;
+        };
+
+        for (node, range) in collected.groups {
+            let mut group = Group {
+                abs_transform: text.abs_transform,
+                ..Group::empty()
+            };
+            if converter::resolve_group_effects(node, state, cache, &mut group, Some(bbox))
+                .is_none()
+            {
+                // An invalid effect hides only this span. It still takes part in layout.
+                group.opacity = Opacity::ZERO;
+            }
+            if group.should_isolate() {
+                text.span_groups.push(SpanGroup {
+                    range,
+                    is_text_path: node.tag_name() == Some(EId::TextPath),
+                    effects: group,
+                });
+            }
+        }
+
+        if text::flatten(&mut text, cache, &sources).is_none() {
+            return;
+        }
     }
 
     parent.children.push(Node::Text(Box::new(text)));
 }
 
-struct IterState {
+struct IterState<'a> {
+    // One inline element can span several style runs and positioned chunks.
+    groups: Vec<(SvgNode<'a, 'a>, std::ops::Range<usize>)>,
+    span_count: usize,
     chars_count: usize,
     chunk_bytes_count: usize,
     split_chunk: bool,
@@ -158,13 +195,15 @@ struct IterState {
     chunks: Vec<TextChunk>,
 }
 
-fn collect_text_chunks(
-    text_node: SvgNode,
+fn collect_text_chunks<'a>(
+    text_node: SvgNode<'a, 'a>,
     pos_list: &[CharacterPosition],
     state: &converter::State,
     cache: &mut converter::Cache,
-) -> Vec<TextChunk> {
+) -> IterState<'a> {
     let mut iter_state = IterState {
+        groups: Vec::new(),
+        span_count: 0,
         chars_count: 0,
         chunk_bytes_count: 0,
         split_chunk: false,
@@ -174,15 +213,15 @@ fn collect_text_chunks(
 
     collect_text_chunks_impl(text_node, pos_list, state, cache, &mut iter_state);
 
-    iter_state.chunks
+    iter_state
 }
 
-fn collect_text_chunks_impl(
-    parent: SvgNode,
+fn collect_text_chunks_impl<'a>(
+    parent: SvgNode<'a, 'a>,
     pos_list: &[CharacterPosition],
     state: &converter::State,
     cache: &mut converter::Cache,
-    iter_state: &mut IterState,
+    iter_state: &mut IterState<'a>,
 ) {
     for child in parent.children() {
         if child.is_element() {
@@ -209,12 +248,29 @@ fn collect_text_chunks_impl(
                 iter_state.split_chunk = true;
             }
 
+            let start = iter_state.span_count;
+            let index = iter_state.groups.len();
+            let has_effect = cfg!(feature = "text")
+                && [AId::Filter, AId::ClipPath, AId::Mask, AId::Opacity]
+                    .iter()
+                    .any(|&id| child.has_attribute(id));
+            if has_effect {
+                iter_state.groups.push((child, start..start));
+            }
+
             collect_text_chunks_impl(child, pos_list, state, cache, iter_state);
 
-            iter_state.text_flow = TextFlow::Linear;
+            if has_effect {
+                if start == iter_state.span_count {
+                    iter_state.groups.truncate(index);
+                } else {
+                    iter_state.groups[index].1.end = iter_state.span_count;
+                }
+            }
 
             // Next char after `textPath` should be split too.
             if child.tag_name() == Some(EId::TextPath) {
+                iter_state.text_flow = TextFlow::Linear;
                 iter_state.split_chunk = true;
             }
 
@@ -322,6 +378,10 @@ fn collect_text_chunks_impl(
                 || iter_state.chunks.is_empty();
 
             iter_state.split_chunk = false;
+
+            if is_new_chunk || is_new_span {
+                iter_state.span_count += 1;
+            }
 
             if is_new_chunk {
                 iter_state.chunk_bytes_count = 0;

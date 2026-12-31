@@ -103,19 +103,21 @@ impl std::fmt::Debug for dyn FontResolver + '_ {
     }
 }
 
-/// Convert a text into its paths. This is done in two steps:
-/// 1. We convert the text into glyphs and position them according to the rules specified
-///    in the SVG specification. While doing so, we also calculate the text bbox (which
-///    is not based on the outlines of a glyph, but instead the glyph metrics as well
-///    as decoration spans).
-/// 2. We convert all of the positioned glyphs into outlines.
-pub(crate) fn convert(
+/// Position the glyphs and measure the text, including decorations. Inline
+/// effects need these bounds before the glyphs are converted into paths.
+pub(crate) fn layout(
     text: &mut Text,
     resolver: &dyn FontResolver,
     cache: &mut Cache,
-) -> Option<()> {
-    let (text_fragments, bbox) =
-        layout::layout_text(text, resolver, &mut cache.fonts, &mut cache.shaping)?;
+    sources: Option<&mut Vec<usize>>,
+) -> Option<crate::NonZeroRect> {
+    let (text_fragments, bbox) = layout::layout_text(
+        text,
+        resolver,
+        &mut cache.fonts,
+        &mut cache.shaping,
+        sources,
+    )?;
     for glyph in text_fragments
         .iter()
         .flat_map(|span| &span.positioned_glyphs)
@@ -126,8 +128,12 @@ pub(crate) fn convert(
     text.bounding_box = bbox.to_rect();
     text.abs_bounding_box = bbox.transform(text.abs_transform)?.to_rect();
 
-    let (group, stroke_bbox) = flatten::flatten(text, &mut cache.fonts)?;
-    text.flattened = Box::new(group);
+    Some(bbox)
+}
+
+pub(crate) fn flatten(text: &mut Text, cache: &mut Cache, sources: &[usize]) -> Option<()> {
+    let (group, stroke_bbox) = flatten::flatten(text, &mut cache.fonts, sources)?;
+    *text.flattened = group;
     text.stroke_bounding_box = stroke_bbox.to_rect();
     text.abs_stroke_bounding_box = stroke_bbox.transform(text.abs_transform)?.to_rect();
 
