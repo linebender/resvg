@@ -13,6 +13,7 @@ fn tree(content: &str) -> resvg::usvg::Tree {
             <defs>{PATTERN}</defs>{content}</svg>"#
         ),
         &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
     )
     .unwrap()
 }
@@ -75,6 +76,22 @@ fn filter_reaches_isolated_groups_masks_and_filter_images() {
                 != render(&tree, FilterQuality::Bilinear).data()
         );
     }
+}
+
+#[test]
+fn filter_reaches_a_pattern_inside_another_tile() {
+    // An untransformed outer tile needs no interpolation. Only the
+    // rotated inner stripes should change with the sampling filter.
+    let tree = tree(
+        r#"<pattern id="outer" patternUnits="userSpaceOnUse" width="12" height="12">
+            <rect width="12" height="12" fill="url(#p)"/>
+        </pattern>
+        <rect width="24" height="24" fill="url(#outer)"/>"#,
+    );
+    assert_ne!(
+        render(&tree, FilterQuality::Nearest).data(),
+        render(&tree, FilterQuality::Bilinear).data()
+    );
 }
 
 #[test]
@@ -156,6 +173,7 @@ fn example_uses_all_three_filters() {
     let tree = resvg::usvg::Tree::from_str(
         include_str!("extra/pattern-filter.svg"),
         &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
     )
     .unwrap();
     let render = |filter| {

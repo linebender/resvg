@@ -1,0 +1,221 @@
+// Copyright 2018 the SVG Types Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+use crate::Error;
+
+fn is_name_start(c: char) -> bool {
+    c == '_' || c.is_ascii_alphabetic() || is_non_ascii_ident(c)
+}
+
+fn is_name_char(c: char) -> bool {
+    c == '-' || c.is_ascii_digit() || is_name_start(c)
+}
+
+/// <https://www.w3.org/TR/css-syntax-3/#non-ascii-ident-code-point>
+fn is_non_ascii_ident(c: char) -> bool {
+    matches!(
+        c,
+        '\u{B7}'
+            | '\u{C0}'..='\u{D6}'
+            | '\u{D8}'..='\u{F6}'
+            | '\u{F8}'..='\u{37D}'
+            | '\u{37F}'..='\u{1FFF}'
+            | '\u{200C}'
+            | '\u{200D}'
+            | '\u{203F}'
+            | '\u{2040}'
+            | '\u{2070}'..='\u{218F}'
+            | '\u{2C00}'..='\u{2FEF}'
+            | '\u{3001}'..='\u{D7FF}'
+            | '\u{F900}'..='\u{FDCF}'
+            | '\u{FDF0}'..='\u{FFFD}'
+            | '\u{10000}'..
+    )
+}
+
+/// A streaming text parsing interface.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Stream<'a> {
+    text: &'a str,
+    pos: usize,
+}
+
+impl<'a> From<&'a str> for Stream<'a> {
+    #[inline]
+    fn from(text: &'a str) -> Self {
+        Stream { text, pos: 0 }
+    }
+}
+
+impl<'a> Stream<'a> {
+    /// Parses the whole text with `f`, except for white space around the value.
+    pub(crate) fn parse_all<T>(
+        text: &'a str,
+        f: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut s = Self::from(text);
+        s.skip_spaces();
+        let value = f(&mut s)?;
+        s.skip_spaces();
+
+        if !s.at_end() {
+            return Err(Error::UnexpectedData(s.pos()));
+        }
+
+        Ok(value)
+    }
+
+    /// Returns the current position in bytes.
+    #[inline]
+    pub(crate) fn pos(&self) -> usize {
+        self.pos
+    }
+
+    /// Sets current position equal to the end.
+    ///
+    /// Used to indicate end of parsing on error.
+    #[inline]
+    pub(crate) fn jump_to_end(&mut self) {
+        self.pos = self.text.len();
+    }
+
+    /// Checks if the stream is reached the end.
+    #[inline]
+    pub(crate) fn at_end(&self) -> bool {
+        self.pos == self.text.len()
+    }
+
+    /// Returns the text from the current position to the end.
+    #[inline]
+    pub(crate) fn rest(&self) -> &'a str {
+        &self.text[self.pos..]
+    }
+
+    /// Returns the text from `pos` to the current position.
+    #[inline]
+    pub(crate) fn slice_back(&self, pos: usize) -> &'a str {
+        &self.text[pos..self.pos]
+    }
+
+    /// Returns the byte at the current position.
+    #[inline]
+    pub(crate) fn peek(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.pos).copied()
+    }
+
+    /// Checks that the next token is a number.
+    #[inline]
+    pub(crate) fn is_number_start(&self) -> bool {
+        matches!(self.peek(), Some(b'+' | b'-' | b'.' | b'0'..=b'9'))
+    }
+
+    /// Advances by `n` bytes.
+    #[inline]
+    pub(crate) fn advance(&mut self, n: usize) {
+        self.pos += n;
+    }
+
+    /// Skips `text` if the stream continues with it.
+    #[inline]
+    pub(crate) fn eat(&mut self, text: &str) -> bool {
+        let found = self.text.as_bytes()[self.pos..].starts_with(text.as_bytes());
+
+        if found {
+            self.advance(text.len());
+        }
+
+        found
+    }
+
+    /// Skips `text`, which has to be next.
+    pub(crate) fn expect(&mut self, text: &str) -> Result<(), Error> {
+        if self.at_end() {
+            return Err(Error::UnexpectedEnd);
+        }
+
+        if !self.eat(text) {
+            return Err(Error::UnexpectedData(self.pos));
+        }
+
+        Ok(())
+    }
+
+    /// Consumes bytes as long as `f` returns `true`.
+    ///
+    /// To end at a char boundary, `f` may only return `false` for ASCII bytes
+    /// or the first byte of a char.
+    #[inline]
+    pub(crate) fn take_while(&mut self, mut f: impl FnMut(u8) -> bool) -> &'a str {
+        let start = self.pos;
+
+        while self.peek().is_some_and(&mut f) {
+            self.advance(1);
+        }
+
+        self.slice_back(start)
+    }
+
+    /// Skips white space.
+    #[inline]
+    pub(crate) fn skip_spaces(&mut self) {
+        self.take_while(|c| c.is_ascii_whitespace());
+    }
+
+    /// Skips the separator between two values of a list, which is white space and/or a comma.
+    #[inline]
+    pub(crate) fn skip_separator(&mut self) {
+        self.skip_spaces();
+        self.eat(",");
+    }
+
+    /// Parses a single [ident](https://drafts.csswg.org/css-syntax-3/#typedef-ident-token).
+    pub(crate) fn parse_ident(&mut self) -> Result<&'a str, Error> {
+        let rest = self.rest();
+        let name = rest.strip_prefix('-').unwrap_or(rest);
+
+        if !name.starts_with(|c| c == '-' || is_name_start(c)) {
+            return Err(Error::InvalidValue);
+        }
+
+        let len = rest.find(|c| !is_name_char(c)).unwrap_or(rest.len());
+        self.advance(len);
+        Ok(&rest[..len])
+    }
+
+    /// Consumes a single ident consisting of ASCII characters, if available.
+    pub(crate) fn consume_ascii_ident(&mut self) -> &'a str {
+        self.take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+    }
+
+    /// Parses a single [quoted string](https://drafts.csswg.org/css-syntax-3/#typedef-string-token)
+    pub(crate) fn parse_quoted_string(&mut self) -> Result<&'a str, Error> {
+        let quote = match self.peek() {
+            Some(c @ (b'\'' | b'"')) => c,
+            Some(_) => return Err(Error::InvalidValue),
+            None => return Err(Error::UnexpectedEnd),
+        };
+        self.advance(1);
+
+        let mut prev = quote;
+        let value = self.take_while(|c| {
+            let is_end = c == quote && prev != b'\\';
+            prev = c;
+            !is_end
+        });
+
+        if self.at_end() {
+            return Err(Error::UnexpectedEnd);
+        }
+
+        self.advance(1);
+        Ok(value)
+    }
+
+    /// Parses number or percent from the stream.
+    ///
+    /// Percent value will be normalized.
+    pub(crate) fn parse_number_or_percent(&mut self) -> Result<f64, Error> {
+        let n = self.parse_number()?;
+        Ok(if self.eat("%") { n / 100.0 } else { n })
+    }
+}

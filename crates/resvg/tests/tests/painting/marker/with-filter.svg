@@ -1,0 +1,16 @@
+<svg id="svg1" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+    <title>Filter on a path with a marker</title>
+
+    <marker id="marker1" markerUnits="userSpaceOnUse" markerWidth="40" markerHeight="40"
+            refX="40" refY="40" overflow="visible">
+        <rect id="rect1" width="40" height="40" fill="black"/>
+    </marker>
+    <filter id="filter1">
+        <feFlood flood-color="seagreen"/>
+    </filter>
+    <path id="path1" d="M 70 70 L 150 70 L 150 150 L 70 150 Z" fill="none"
+          marker-start="url(#marker1)" filter="url(#filter1)"/>
+
+    <!-- image frame -->
+    <rect id="frame" x="1" y="1" width="198" height="198" fill="none" stroke="black"/>
+</svg>

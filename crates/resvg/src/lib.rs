@@ -6,6 +6,7 @@
 */
 
 #![forbid(unsafe_code)]
+#![deny(unreachable_pub)]
 #![warn(missing_docs)]
 #![allow(clippy::field_reassign_with_default)]
 #![allow(clippy::identity_op)]
@@ -74,6 +75,7 @@ pub fn render_with_options(
     let ctx = render::Context {
         max_bbox,
         options: *options,
+        needed_bbox: tiny_skia::IntRect::from_xywh(0, 0, pixmap.width(), pixmap.height()).unwrap(),
     };
     render::render_nodes(tree.root(), &ctx, transform, pixmap);
 }
@@ -114,6 +116,7 @@ pub fn render_node_with_options(
     let ctx = render::Context {
         max_bbox,
         options: *options,
+        needed_bbox: tiny_skia::IntRect::from_xywh(0, 0, pixmap.width(), pixmap.height()).unwrap(),
     };
     render::render_node(node, &ctx, transform, pixmap);
 

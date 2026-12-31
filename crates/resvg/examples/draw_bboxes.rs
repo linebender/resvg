@@ -18,7 +18,7 @@ fn main() {
         1.0
     };
 
-    let mut opt = usvg::Options {
+    let opt = usvg::Options {
         // Get file's absolute directory.
         resources_dir: std::fs::canonicalize(&args[1])
             .ok()
@@ -26,10 +26,14 @@ fn main() {
         ..usvg::Options::default()
     };
 
-    opt.fontdb_mut().load_system_fonts();
+    let font_resolver = usvg::FontdbResolver::system();
+    let resolvers = usvg::Resolvers {
+        font: &font_resolver,
+        ..usvg::Resolvers::default()
+    };
 
     let svg_data = std::fs::read(&args[1]).unwrap();
-    let tree = usvg::Tree::from_data(&svg_data, &opt).unwrap();
+    let tree = usvg::Tree::from_data(&svg_data, &opt, &resolvers).unwrap();
 
     let mut bboxes = Vec::new();
     let mut stroke_bboxes = Vec::new();
@@ -74,12 +78,15 @@ fn collect_bboxes(
             collect_bboxes(group, bboxes, stroke_bboxes);
         }
 
-        let bbox = node.abs_bounding_box();
+        let Some(bbox) = node.abs_bounding_box() else {
+            continue;
+        };
         bboxes.push(bbox);
 
-        let stroke_bbox = node.abs_stroke_bounding_box();
-        if bbox != stroke_bbox {
-            stroke_bboxes.push(stroke_bbox);
+        if let Some(stroke_bbox) = node.abs_stroke_bounding_box() {
+            if bbox != stroke_bbox {
+                stroke_bboxes.push(stroke_bbox);
+            }
         }
     }
 }

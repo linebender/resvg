@@ -1,0 +1,4 @@
+<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+    <text id="my-text" x="20" y="100" font-family="Noto Sans" font-size="48"
+          style="font-variant-numeric: oldstyle-nums; font-feature-settings: 'smcp'; font-kerning: none">Ab 345</text>
+</svg>

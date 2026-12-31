@@ -1,0 +1,16 @@
+<svg id="svg1" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"
+     font-family="Noto Sans" font-size="96">
+    <title>Object bounding box with a shifted smaller `tspan`</title>
+
+    <linearGradient id="lg1" x2="0" y2="1">
+        <stop offset="0.5" stop-color="green"/>
+        <stop offset="0.5" stop-color="blue"/>
+    </linearGradient>
+
+    <text id="text1" x="20" y="150" fill="url(#lg1)">
+        A<tspan id="tspan1" font-size="24" baseline-shift="70">B</tspan>
+    </text>
+
+    <!-- image frame -->
+    <rect id="frame" x="1" y="1" width="198" height="198" fill="none" stroke="black"/>
+</svg>

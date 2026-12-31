@@ -11,14 +11,9 @@ use crate::{ClipPath, Group, NonEmptyString, NonZeroRect, Transform, Units};
 pub(crate) fn convert(
     node: SvgNode,
     state: &converter::State,
-    object_bbox: Option<NonZeroRect>,
+    object_bbox: &dyn Fn() -> Option<NonZeroRect>,
     cache: &mut converter::Cache,
 ) -> Option<Arc<ClipPath>> {
-    // A `clip-path` attribute must reference a `clipPath` element.
-    if node.tag_name() != Some(EId::ClipPath) {
-        return None;
-    }
-
     // The whole clip path should be ignored when a transform is invalid.
     let mut transform = resolve_clip_path_transform(node, state)?;
 
@@ -39,7 +34,7 @@ pub(crate) fn convert(
     }
 
     if units == Units::ObjectBoundingBox {
-        let object_bbox = match object_bbox {
+        let object_bbox = match object_bbox() {
             Some(v) => v,
             None => {
                 log::warn!("Clipping of zero-sized shapes is not allowed.");
@@ -53,7 +48,10 @@ pub(crate) fn convert(
 
     // Resolve linked clip path.
     let mut clip_path = None;
-    if let Some(link) = node.attribute::<SvgNode>(AId::ClipPath) {
+    if let Some(link) = node
+        .attribute::<SvgNode>(AId::ClipPath)
+        .filter(|link| link.tag_name() == Some(EId::ClipPath))
+    {
         clip_path = convert(link, state, object_bbox, cache);
 
         // Linked `clipPath` must be valid.
@@ -81,7 +79,6 @@ pub(crate) fn convert(
     converter::convert_clip_path_elements(node, &clip_state, cache, &mut clip.root);
 
     if clip.root.has_children() {
-        clip.root.calculate_bounding_boxes();
         let clip = Arc::new(clip);
         cache.clip_paths.insert(id_copy, clip.clone());
         Some(clip)

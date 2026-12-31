@@ -5,14 +5,18 @@ use std::sync::Arc;
 
 use svgtypes::{Length, LengthUnit as Unit};
 
+use super::paint_server::convert_color_interpolation;
 use super::svgtree::{AId, EId, SvgNode};
 use super::{OptionLog, converter};
-use crate::{Group, Mask, MaskType, Node, NonEmptyString, NonZeroRect, Transform, Units};
+use crate::{
+    ColorInterpolation, Group, Mask, MaskType, Node, NonEmptyString, NonZeroRect, Transform, Units,
+};
 
 pub(crate) fn convert(
     node: SvgNode,
     state: &converter::State,
-    object_bbox: Option<NonZeroRect>,
+    object_bbox: &dyn Fn() -> Option<NonZeroRect>,
+    mode: Option<MaskType>,
     cache: &mut converter::Cache,
 ) -> Option<Arc<Mask>> {
     // A `mask` attribute must reference a `mask` element.
@@ -28,12 +32,21 @@ pub(crate) fn convert(
         .attribute(AId::MaskContentUnits)
         .unwrap_or(Units::UserSpaceOnUse);
 
+    let mask_type = if node.attribute(AId::MaskType) == Some("alpha") {
+        MaskType::Alpha
+    } else {
+        MaskType::Luminance
+    };
+    let kind = mode.unwrap_or(mask_type);
+
     // Check if this element was already converted.
     //
     // Only `userSpaceOnUse` masks can be shared,
     // because `objectBoundingBox` one will be converted into user one
     // and will become node-specific.
-    let cacheable = units == Units::UserSpaceOnUse && content_units == Units::UserSpaceOnUse;
+    let cacheable = kind == mask_type
+        && units == Units::UserSpaceOnUse
+        && content_units == Units::UserSpaceOnUse;
     if cacheable {
         if let Some(mask) = cache.masks.get(node.element_id()) {
             return Some(mask.clone());
@@ -51,8 +64,8 @@ pub(crate) fn convert(
 
     let mut mask_all = false;
     if units == Units::ObjectBoundingBox {
-        if let Some(bbox) = object_bbox {
-            rect = rect.bbox_transform(bbox);
+        if let Some(bbox) = object_bbox() {
+            rect = rect.transform(Transform::from_bbox(bbox))?;
         } else {
             // When mask units are `objectBoundingBox` and bbox is zero-sized - the whole
             // element should be masked.
@@ -62,8 +75,9 @@ pub(crate) fn convert(
     }
 
     let mut id = NonEmptyString::new(node.element_id().to_string())?;
-    // Generate ID only when we're parsing `objectBoundingBox` mask for the second time.
-    if !cacheable && cache.masks.contains_key(id.get()) {
+    // Generate ID only when we're parsing `objectBoundingBox` mask for the second time,
+    // or when `mask-mode` changes the type, so the variant isn't cached as the mask itself.
+    if kind != mask_type || (!cacheable && cache.masks.contains_key(id.get())) {
         id = cache.gen_mask_id();
     }
     let id_copy = id.get().to_string();
@@ -73,6 +87,7 @@ pub(crate) fn convert(
             id,
             rect,
             kind: MaskType::Luminance,
+            color_interpolation: ColorInterpolation::SRGB,
             mask: None,
             root: Group::empty(),
         });
@@ -83,7 +98,7 @@ pub(crate) fn convert(
     // Resolve linked mask.
     let mut mask = None;
     if let Some(link) = node.attribute::<SvgNode>(AId::Mask) {
-        mask = convert(link, state, object_bbox, cache);
+        mask = convert(link, state, object_bbox, mask_mode(node), cache);
 
         // Linked `mask` must be valid.
         if mask.is_none() {
@@ -91,16 +106,11 @@ pub(crate) fn convert(
         }
     }
 
-    let kind = if node.attribute(AId::MaskType) == Some("alpha") {
-        MaskType::Alpha
-    } else {
-        MaskType::Luminance
-    };
-
     let mut mask = Mask {
         id,
         rect,
         kind,
+        color_interpolation: convert_color_interpolation(node),
         mask,
         root: Group::empty(),
     };
@@ -109,7 +119,7 @@ pub(crate) fn convert(
     // mask children into a group with a transform.
     let mut subroot = None;
     if content_units == Units::ObjectBoundingBox {
-        let object_bbox = match object_bbox {
+        let object_bbox = match object_bbox() {
             Some(v) => v,
             None => {
                 log::warn!("Masking of zero-sized shapes is not allowed.");
@@ -137,12 +147,10 @@ pub(crate) fn convert(
         }
     }
 
-    if let Some(mut subroot) = subroot {
-        subroot.calculate_bounding_boxes();
+    if let Some(subroot) = subroot {
         mask.root.children.push(Node::Group(Box::new(subroot)));
     }
 
-    mask.root.calculate_bounding_boxes();
     super::paint_server::update_paint_servers(
         &mut mask.root,
         Transform::default(),
@@ -154,4 +162,18 @@ pub(crate) fn convert(
     let mask = Arc::new(mask);
     cache.masks.insert(id_copy, mask.clone());
     Some(mask)
+}
+
+pub(crate) fn mask_mode(node: SvgNode) -> Option<MaskType> {
+    let modes: Option<Vec<_>> = node
+        .attribute::<&str>(AId::MaskMode)?
+        .split(',')
+        .map(|mode| match mode.trim() {
+            "alpha" => Some(Some(MaskType::Alpha)),
+            "luminance" => Some(Some(MaskType::Luminance)),
+            "match-source" => Some(None),
+            _ => None,
+        })
+        .collect();
+    *modes?.first()?
 }
