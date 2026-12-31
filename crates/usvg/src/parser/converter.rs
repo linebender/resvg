@@ -686,14 +686,6 @@ pub(crate) fn convert_group(
     parent: &mut Group,
     collect_children: &dyn Fn(&mut Cache, &mut Group),
 ) -> Option<Group> {
-    // A `clipPath` child cannot have an opacity.
-    let opacity = if state.parent_clip_path.is_none() {
-        node.attribute::<Opacity>(AId::Opacity)
-            .unwrap_or(Opacity::ONE)
-    } else {
-        Opacity::ONE
-    };
-
     let is_root_svg = node.tag_name() == Some(EId::Svg) && node.parent_element().is_none();
     let transform = if is_root_svg {
         // Already applied outside the viewBox mapping in `convert_doc`.
@@ -718,7 +710,6 @@ pub(crate) fn convert_group(
         id,
         transform,
         abs_transform,
-        opacity,
         blend_mode,
         isolate,
         clip_path: None,
@@ -729,54 +720,12 @@ pub(crate) fn convert_group(
     };
     collect_children(cache, &mut g);
 
-    let object_bbox = || g.bounding_box().and_then(|r| r.to_non_zero_rect());
+    resolve_group_effects(node, state, cache, &mut g, None)?;
 
-    // `mask` and `filter` cannot be set on `clipPath` children.
-    // But `clip-path` can.
-
-    let mut clip_path = None;
-    if let Some(link) = node
-        .attribute::<SvgNode>(AId::ClipPath)
-        .filter(|link| link.tag_name() == Some(EId::ClipPath))
-    {
-        clip_path = super::clippath::convert(link, state, &object_bbox, cache);
-        if clip_path.is_none() {
-            return None;
-        }
-    }
-
-    let mut mask = None;
-    if state.parent_clip_path.is_none() {
-        if let Some(link) = node.attribute::<SvgNode>(AId::Mask) {
-            let mode = super::mask::mask_mode(node);
-            mask = super::mask::convert(link, state, &object_bbox, mode, cache);
-            if mask.is_none() {
-                return None;
-            }
-        }
-    }
-
-    let filters = {
-        let mut filters = Vec::new();
-        if state.parent_clip_path.is_none() {
-            if node.attribute(AId::Filter) == Some("none") {
-                // Do nothing.
-            } else if node.has_attribute(AId::Filter) {
-                if let Ok(f) = super::filter::convert(node, state, object_bbox(), cache) {
-                    filters = f;
-                } else {
-                    return None;
-                }
-            }
-        }
-
-        filters
-    };
-
-    let required = opacity.get().approx_ne_ulps(&1.0, 4)
-        || clip_path.is_some()
-        || mask.is_some()
-        || !filters.is_empty()
+    let required = g.opacity.get().approx_ne_ulps(&1.0, 4)
+        || g.clip_path.is_some()
+        || g.mask.is_some()
+        || !g.filters.is_empty()
         || !transform.is_identity()
         || blend_mode != BlendMode::Normal
         || isolate
@@ -788,11 +737,60 @@ pub(crate) fn convert_group(
         return None;
     }
 
+    Some(g)
+}
+
+pub(super) fn resolve_group_effects(
+    node: SvgNode,
+    state: &State,
+    cache: &mut Cache,
+    g: &mut Group,
+    text_bbox: Option<NonZeroRect>,
+) -> Option<()> {
+    // A `clipPath` child cannot have an opacity.
+    let opacity = if state.parent_clip_path.is_none() {
+        node.attribute::<Opacity>(AId::Opacity)
+            .unwrap_or(Opacity::ONE)
+    } else {
+        Opacity::ONE
+    };
+
+    // SVG 2 uses the entire text element as the reference box for inline effects.
+    let object_bbox = || text_bbox.or_else(|| g.bounding_box()?.to_non_zero_rect());
+
+    let mut clip_path = None;
+    if let Some(link) = node
+        .attribute::<SvgNode>(AId::ClipPath)
+        .filter(|link| link.tag_name() == Some(EId::ClipPath))
+    {
+        clip_path = Some(super::clippath::convert(link, state, &object_bbox, cache)?);
+    }
+
+    // A clipPath child can have its own clip path, but no mask or filter.
+    let mut mask = None;
+    let mut filters = Vec::new();
+    if state.parent_clip_path.is_none() {
+        if let Some(link) = node.attribute::<SvgNode>(AId::Mask) {
+            let mode = super::mask::mask_mode(node);
+            mask = Some(super::mask::convert(
+                link,
+                state,
+                &object_bbox,
+                mode,
+                cache,
+            )?);
+        }
+
+        if node.has_attribute(AId::Filter) && node.attribute(AId::Filter) != Some("none") {
+            filters = super::filter::convert(node, state, object_bbox(), cache).ok()?;
+        }
+    }
+
+    g.opacity = opacity;
     g.clip_path = clip_path;
     g.mask = mask;
     g.filters = filters;
-
-    Some(g)
+    Some(())
 }
 
 fn convert_path(

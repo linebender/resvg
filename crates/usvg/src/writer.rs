@@ -648,8 +648,15 @@ fn write_element(node: &Node, is_clip_path: bool, opt: &WriteOptions, xml: &mut 
 
                 xml.set_preserve_whitespaces(true);
 
-                for chunk in &text.chunks {
-                    if let TextFlow::Path(text_path) = &chunk.text_flow {
+                let mut groups = text.span_groups.iter().peekable();
+                let mut ends = Vec::new();
+                let mut source = 0;
+                let mut chunks = text.chunks.iter().peekable();
+                let mut in_path = false;
+                while let Some(chunk) = chunks.next() {
+                    if let TextFlow::Path(text_path) = &chunk.text_flow
+                        && !in_path
+                    {
                         xml.start_svg_element(EId::TextPath);
 
                         let prefix = opt.id_prefix.as_deref().unwrap_or_default();
@@ -661,25 +668,24 @@ fn write_element(node: &Node, is_clip_path: bool, opt: &WriteOptions, xml: &mut 
                         if text_path.start_offset != 0.0 {
                             xml.write_svg_attribute(AId::StartOffset, &text_path.start_offset);
                         }
+                        if let Some(group) =
+                            groups.next_if(|g| g.is_text_path && g.range.start == source)
+                        {
+                            write_group_effects(&group.effects, opt, xml);
+                        }
                     }
 
-                    xml.start_svg_element(EId::Tspan);
-
-                    if let Some(x) = chunk.x {
-                        xml.write_svg_attribute(AId::X, &x);
-                    }
-
-                    if let Some(y) = chunk.y {
-                        xml.write_svg_attribute(AId::Y, &y);
-                    }
-
-                    match chunk.anchor {
-                        TextAnchor::Start => {}
-                        TextAnchor::Middle => xml.write_svg_attribute(AId::TextAnchor, "middle"),
-                        TextAnchor::End => xml.write_svg_attribute(AId::TextAnchor, "end"),
-                    }
-
-                    for span in &chunk.spans {
+                    for (i, span) in chunk.spans.iter().enumerate() {
+                        // Positioned chunks and inline effects can cross one another.
+                        // Keep the effect open across all of its chunks.
+                        while let Some(group) = groups.next_if(|g| g.range.start == source) {
+                            xml.start_svg_element(EId::Tspan);
+                            write_group_effects(&group.effects, opt, xml);
+                            ends.push(group.range.end);
+                        }
+                        if i == 0 || !text.span_groups.is_empty() {
+                            write_chunk_position(chunk, i == 0, xml);
+                        }
                         let decorations: Vec<_> = [
                             ("underline", &span.decoration.underline),
                             ("line-through", &span.decoration.line_through),
@@ -711,12 +717,22 @@ fn write_element(node: &Node, is_clip_path: bool, opt: &WriteOptions, xml: &mut 
                         for _ in &decorations {
                             xml.end_element();
                         }
+                        if i + 1 == chunk.spans.len() || !text.span_groups.is_empty() {
+                            xml.end_element();
+                        }
+                        source += 1;
+                        while ends.last() == Some(&source) {
+                            ends.pop();
+                            xml.end_element();
+                        }
                     }
-                    xml.end_element();
 
-                    // End textPath element
-                    if matches!(&chunk.text_flow, TextFlow::Path(_)) {
-                        xml.end_element();
+                    if let TextFlow::Path(path) = &chunk.text_flow {
+                        in_path = matches!(chunks.peek().map(|c| &c.text_flow),
+                            Some(TextFlow::Path(next)) if std::sync::Arc::ptr_eq(path, next));
+                        if !in_path {
+                            xml.end_element();
+                        }
                     }
                 }
 
@@ -726,6 +742,49 @@ fn write_element(node: &Node, is_clip_path: bool, opt: &WriteOptions, xml: &mut 
                 write_group_element(text.flattened(), is_clip_path, opt, xml);
             }
         }
+    }
+}
+
+fn write_chunk_position(chunk: &TextChunk, first: bool, xml: &mut XmlWriter) {
+    xml.start_svg_element(EId::Tspan);
+
+    if first {
+        if let Some(x) = chunk.x {
+            xml.write_svg_attribute(AId::X, &x);
+        }
+
+        if let Some(y) = chunk.y {
+            xml.write_svg_attribute(AId::Y, &y);
+        }
+    }
+    match chunk.anchor {
+        TextAnchor::Start => {}
+        TextAnchor::Middle => xml.write_svg_attribute(AId::TextAnchor, "middle"),
+        TextAnchor::End => xml.write_svg_attribute(AId::TextAnchor, "end"),
+    }
+}
+
+fn write_group_effects(g: &Group, opt: &WriteOptions, xml: &mut XmlWriter) {
+    if let Some(ref clip) = g.clip_path {
+        xml.write_func_iri(AId::ClipPath, clip.id(), opt);
+    }
+
+    if let Some(ref mask) = g.mask {
+        xml.write_func_iri(AId::Mask, mask.id(), opt);
+    }
+
+    if !g.filters.is_empty() {
+        let prefix = opt.id_prefix.as_deref().unwrap_or_default();
+        let ids: Vec<_> = g
+            .filters
+            .iter()
+            .map(|filter| format!("url(#{}{})", prefix, filter.id()))
+            .collect();
+        xml.write_svg_attribute(AId::Filter, &ids.join(" "));
+    }
+
+    if g.opacity != Opacity::ONE {
+        xml.write_svg_attribute(AId::Opacity, &g.opacity.get());
     }
 }
 
@@ -780,28 +839,7 @@ fn write_group_element(g: &Group, is_clip_path: bool, opt: &WriteOptions, xml: &
         xml.write_id_attribute(&g.id, opt);
     };
 
-    if let Some(ref clip) = g.clip_path {
-        xml.write_func_iri(AId::ClipPath, clip.id(), opt);
-    }
-
-    if let Some(ref mask) = g.mask {
-        xml.write_func_iri(AId::Mask, mask.id(), opt);
-    }
-
-    if !g.filters.is_empty() {
-        let prefix = opt.id_prefix.as_deref().unwrap_or_default();
-        let ids: Vec<_> = g
-            .filters
-            .iter()
-            .map(|filter| format!("url(#{}{})", prefix, filter.id()))
-            .collect();
-        xml.write_svg_attribute(AId::Filter, &ids.join(" "));
-    }
-
-    if g.opacity != Opacity::ONE {
-        xml.write_svg_attribute(AId::Opacity, &g.opacity.get());
-    }
-
+    write_group_effects(g, opt, xml);
     xml.write_transform(AId::Transform, g.transform, opt);
 
     if g.blend_mode != BlendMode::Normal || g.isolate {

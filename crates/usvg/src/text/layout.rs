@@ -182,6 +182,7 @@ pub(crate) fn layout_text(
     resolver: &dyn FontResolver,
     fonts: &mut FontCache,
     shaping: &mut ShapingContext,
+    mut sources: Option<&mut Vec<usize>>,
 ) -> Option<(Vec<Span>, NonZeroRect)> {
     for chunk in &text_node.chunks {
         for span in &chunk.spans {
@@ -208,6 +209,7 @@ pub(crate) fn layout_text(
 
     let mut spans = Vec::with_capacity(text_node.chunks.iter().map(|c| c.spans.len()).sum());
     let mut char_offset = 0;
+    let mut span_offset = 0;
     let mut last_x = 0.0;
     let mut last_y = 0.0;
     let mut bbox = BBox::default();
@@ -217,6 +219,8 @@ pub(crate) fn layout_text(
             TextFlow::Path(_) => (0.0, 0.0),
         };
 
+        let first_span = span_offset;
+        span_offset += chunk.spans.len();
         let mut clusters = process_chunk(chunk, resolver, fonts, shaping);
         if clusters.is_empty() {
             char_offset += chunk.text.chars().count();
@@ -338,6 +342,10 @@ pub(crate) fn layout_text(
                     })
                     .collect();
 
+                // Spans with no visible glyphs have no entry in the layout.
+                if let Some(sources) = &mut sources {
+                    sources.push(first_span + span_idx);
+                }
                 spans.push(Span {
                     fill,
                     stroke: span.stroke.clone(),

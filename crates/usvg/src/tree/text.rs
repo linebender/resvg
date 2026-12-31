@@ -582,6 +582,17 @@ pub enum WritingMode {
     TopToBottom,
 }
 
+/// A single compositing group, even if layout splits it into several chunks.
+#[cfg(feature = "writer")]
+#[derive(Clone, Debug)]
+pub(crate) struct SpanGroup {
+    /// Indexes into the original spans in document order.
+    pub(crate) range: std::ops::Range<usize>,
+    pub(crate) is_text_path: bool,
+    /// The resolved effects, before the glyph outlines are added.
+    pub(crate) effects: Group,
+}
+
 /// A text element.
 ///
 /// `text` element in SVG.
@@ -596,6 +607,8 @@ pub struct Text {
     pub(crate) rotate: Vec<f32>,
     pub(crate) writing_mode: WritingMode,
     pub(crate) chunks: Vec<TextChunk>,
+    #[cfg(feature = "writer")]
+    pub(crate) span_groups: Vec<SpanGroup>,
     pub(crate) abs_transform: Transform,
     pub(crate) bounding_box: Rect,
     pub(crate) abs_bounding_box: Rect,
@@ -607,6 +620,13 @@ pub struct Text {
 }
 
 impl Text {
+    #[cfg(feature = "text")]
+    pub(crate) fn has_inline_filters(&self) -> bool {
+        self.span_groups
+            .iter()
+            .any(|g| !g.effects.filters.is_empty())
+    }
+
     /// Element's ID.
     ///
     /// Taken from the SVG itself.
