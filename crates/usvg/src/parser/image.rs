@@ -196,12 +196,32 @@ pub(crate) fn convert(
     let rect = NonZeroRect::from_xywh(x, y, width, height);
     let rect = rect.log_none(|| log::warn!("Image has an invalid size. Skipped."))?;
 
+    // An embedded SVG can paint outside its intrinsic size, e.g. through
+    // a blur. The image viewport clips that overflow even with "meet".
+    let clip_to_viewport = match kind {
+        ImageKind::SVG(ref tree) => {
+            // Avoid an extra rasterization pass when the content already fits.
+            let spills = tree.root().layer_bounding_box().is_some_and(|bounds| {
+                // Tight curve bounds can overshoot by a rounding error.
+                let w = actual_size.width();
+                let h = actual_size.height();
+                bounds.left() < -w * f32::EPSILON
+                    || bounds.top() < -h * f32::EPSILON
+                    || bounds.right() - w > w * f32::EPSILON
+                    || bounds.bottom() - h > h * f32::EPSILON
+            });
+            (aspect.slice || spills) && node.attribute(AId::Overflow) != Some("visible")
+        }
+        _ => aspect.slice,
+    };
+
     convert_inner(
         kind,
         id,
         visible,
         rendering_mode,
         aspect,
+        clip_to_viewport,
         actual_size,
         rect,
         cache,
@@ -215,6 +235,7 @@ pub(crate) fn convert_inner(
     visible: bool,
     rendering_mode: ImageRendering,
     aspect: AspectRatio,
+    clip_to_viewport: bool,
     actual_size: Size,
     rect: NonZeroRect,
     cache: &mut converter::Cache,
@@ -262,8 +283,7 @@ pub(crate) fn convert_inner(
     g.transform = image_ts;
     g.abs_transform = abs_transform;
 
-    if aspect.slice {
-        // Image slice acts like a rectangular clip.
+    if clip_to_viewport {
         let mut path = Path::new_simple(Arc::new(tiny_skia_path::PathBuilder::from_rect(
             rect.to_rect(),
         )));
@@ -297,6 +317,7 @@ pub(crate) fn convert_inner(
         let mut bounding_boxes = GroupBoundingBoxes {
             bounding_box: OnceLock::from(Some(bbox)),
             stroke_bounding_box: OnceLock::from(Some(bbox)),
+            layer_bounding_box: OnceLock::from(Some(rect)),
             ..GroupBoundingBoxes::default()
         };
         if let Some(abs) = bbox.transform(g2.abs_transform) {

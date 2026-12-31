@@ -705,6 +705,7 @@ fn convert_image_inner(
         true,
         rendering_mode,
         aspect,
+        aspect.slice,
         actual_size,
         size.to_non_zero_rect(0.0, 0.0),
         cache,
