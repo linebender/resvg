@@ -33,7 +33,16 @@ pub(crate) fn parse_svg_text_element<'input>(
         }
     };
 
-    parse_svg_text_element_impl(parent, parent_id, style_sheet, space, ancestors, doc)?;
+    let mut at_start = true;
+    parse_svg_text_element_impl(
+        parent,
+        parent_id,
+        style_sheet,
+        space,
+        &mut at_start,
+        ancestors,
+        doc,
+    )?;
 
     trim_text_nodes(parent_id, space, doc);
     Ok(())
@@ -44,12 +53,13 @@ fn parse_svg_text_element_impl<'input>(
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
     space: XmlSpace,
+    at_start: &mut bool,
     ancestors: &mut Ancestors,
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
     for node in parent.children() {
         if node.is_text() {
-            let text = trim_text(node.text().unwrap(), space);
+            let text = trim_text(node.text().unwrap(), space, at_start);
             doc.append(parent_id, NodeKind::Text(text));
             continue;
         }
@@ -92,12 +102,20 @@ fn parse_svg_text_element_impl<'input>(
 
             if let Some(href) = link_value {
                 if let Some(text) = resolve_tref_text(node.document(), href) {
-                    let text = trim_text(&text, space);
+                    let text = trim_text(&text, space, at_start);
                     doc.append(node_id, NodeKind::Text(text));
                 }
             }
         } else {
-            parse_svg_text_element_impl(node, node_id, style_sheet, space, ancestors, doc)?;
+            parse_svg_text_element_impl(
+                node,
+                node_id,
+                style_sheet,
+                space,
+                at_start,
+                ancestors,
+                doc,
+            )?;
         }
 
         ancestors.pop();
@@ -343,10 +361,12 @@ fn collect_text_nodes(parent: SvgNode, depth: usize, nodes: &mut Vec<(NodeId, us
     }
 }
 
-fn trim_text(text: &str, space: XmlSpace) -> String {
+fn trim_text(text: &str, space: XmlSpace, at_start: &mut bool) -> String {
     let mut s = String::with_capacity(text.len());
 
-    let mut prev = '0';
+    // Empty spans can split the leading whitespace across several text nodes.
+    // Keep skipping spaces until the first character of the entire <text>.
+    let mut prev_space = *at_start;
     for c in text.chars() {
         // \r, \n and \t should be converted into spaces.
         let c = match c {
@@ -355,14 +375,14 @@ fn trim_text(text: &str, space: XmlSpace) -> String {
         };
 
         // Skip continuous spaces.
-        if space == XmlSpace::Default && c == ' ' && c == prev {
+        if space == XmlSpace::Default && c == ' ' && prev_space {
             continue;
         }
 
-        prev = c;
-
+        prev_space = c == ' ';
         s.push(c);
     }
 
+    *at_start &= s.is_empty();
     s
 }

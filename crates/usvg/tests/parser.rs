@@ -659,6 +659,42 @@ fn flattened_text_should_inherit_absolute_transform() {
     );
 }
 
+#[cfg(feature = "fontdb")]
+#[test]
+fn empty_tspan_does_not_consume_text_position() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' font-family='Noto Sans'>
+        <text x='40' y='140' font-size='0px'>
+            <tspan/>
+            <tspan font-size='48px'>Text</tspan>
+        </text>
+        <text x='40' y='140'> <tspan/> <tspan/> Two words</text>
+        <text x='40' y='140'>Two<tspan/> <tspan>words</tspan></text>
+        <text x='40' y='140' xml:space='preserve'> <tspan/> Text</text>
+    </svg>";
+    let mut fontdb = usvg::fontdb::Database::new();
+    fontdb.load_font_data(std::fs::read("../resvg/tests/fonts/NotoSans-Regular.ttf").unwrap());
+    let font_resolver = usvg::FontdbResolver::new(move || fontdb);
+    let resolvers = usvg::Resolvers {
+        font: &font_resolver,
+        ..usvg::Resolvers::default()
+    };
+
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).unwrap();
+    for (i, expected) in ["Text", "Two words", "Two words", "  Text"]
+        .iter()
+        .enumerate()
+    {
+        let usvg::Node::Text(text) = &tree.root().children()[i] else {
+            unreachable!()
+        };
+        let [chunk] = text.chunks() else {
+            unreachable!()
+        };
+        assert_eq!(chunk.text(), *expected);
+        assert_eq!((chunk.x(), chunk.y()), (Some(40.0), Some(140.0)));
+    }
+}
+
 #[test]
 fn use_node_abs_transform() {
     let svg = "
