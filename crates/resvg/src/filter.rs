@@ -6,6 +6,7 @@ use filtra::types as ft;
 
 pub(crate) fn apply(
     filter: &usvg::filter::Filter,
+    options: &crate::Options,
     ts: tiny_skia::Transform,
     source: &mut tiny_skia::Pixmap,
 ) {
@@ -21,13 +22,14 @@ pub(crate) fn apply(
         &mut pool,
         transform,
         |root, subregion, rect, data| {
-            render_image(root, subregion, transform, rect, data);
+            render_image(root, options, subregion, transform, rect, data);
         },
     );
 }
 
 fn render_image(
     root: &usvg::Group,
+    options: &crate::Options,
     subregion: ft::Rect,
     transform: filtra::Transform,
     rect: filtra::IntRect,
@@ -51,6 +53,7 @@ fn render_image(
     let ctx = crate::render::Context {
         max_bbox: bbox,
         needed_bbox: bbox,
+        options: *options,
     };
 
     crate::render::render_nodes(root, &ctx, ts, &mut target);

@@ -7,6 +7,7 @@ pub(crate) struct Context {
     pub(crate) max_bbox: tiny_skia::IntRect,
     /// The part of the target pixmap that contributes to the final image.
     pub(crate) needed_bbox: tiny_skia::IntRect,
+    pub(crate) options: crate::Options,
 }
 
 pub(crate) fn render_nodes(
@@ -40,7 +41,7 @@ pub(crate) fn render_node(
             );
         }
         usvg::Node::Image(image) => {
-            crate::image::render(image, transform, pixmap);
+            crate::image::render(image, &ctx.options, transform, pixmap);
         }
         usvg::Node::Text(text) => {
             render_group(text.flattened(), ctx, transform, pixmap);
@@ -78,6 +79,7 @@ fn render_group(
     let inv_rest = rest.invert()?;
 
     let layer_ctx = Context {
+        options: ctx.options,
         max_bbox: ctx.max_bbox.to_rect().transform(inv_rest)?.round_out()?,
         needed_bbox: ctx.needed_bbox.to_rect().transform(inv_rest)?.round_out()?,
     };
@@ -147,6 +149,7 @@ fn render_layer(
 
     let transform = shift_ts.pre_concat(transform);
     let ctx = &Context {
+        options: ctx.options,
         max_bbox: ctx.max_bbox.translate(-ibbox.x(), -ibbox.y())?,
         needed_bbox: tiny_skia::IntRect::from_xywh(0, 0, ibbox.width(), ibbox.height())?,
     };
@@ -158,7 +161,7 @@ fn render_layer(
 
     if !group.filters().is_empty() {
         for filter in group.filters() {
-            crate::filter::apply(filter, transform, &mut sub_pixmap);
+            crate::filter::apply(filter, &ctx.options, transform, &mut sub_pixmap);
         }
     }
 

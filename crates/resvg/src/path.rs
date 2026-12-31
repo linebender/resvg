@@ -61,7 +61,7 @@ pub(crate) fn fill_path(
             paint.shader = tiny_skia::Pattern::new(
                 pattern_pixmap.as_ref(),
                 tiny_skia::SpreadMode::Repeat,
-                tiny_skia::FilterQuality::Bicubic,
+                ctx.options.pattern_filter,
                 fill.opacity().get(),
                 patt_ts,
             );
@@ -101,7 +101,7 @@ fn stroke_path(
             paint.shader = tiny_skia::Pattern::new(
                 pattern_pixmap.as_ref(),
                 tiny_skia::SpreadMode::Repeat,
-                tiny_skia::FilterQuality::Bicubic,
+                ctx.options.pattern_filter,
                 stroke.opacity().get(),
                 patt_ts,
             );
@@ -277,6 +277,7 @@ fn render_pattern_pixmap(
     let sy = img_size.height() as f32 / rect.height();
     let transform = tiny_skia::Transform::from_scale(sx, sy);
     let ctx = Context {
+        options: ctx.options,
         max_bbox: ctx.max_bbox,
         needed_bbox: tiny_skia::IntRect::from_xywh(0, 0, pixmap.width(), pixmap.height())?,
     };
