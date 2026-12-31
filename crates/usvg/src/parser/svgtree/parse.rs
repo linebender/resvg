@@ -7,6 +7,7 @@ use roxmltree::Error;
 use simplecss::Declaration;
 use svgtypes::FontShorthand;
 
+use super::variables::{CssText, Variables};
 use super::{AId, Attribute, Document, EId, NodeData, NodeId, NodeKind, ShortRange, SvgNode};
 
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
@@ -92,7 +93,13 @@ fn parse<'input>(
     });
 
     let style_texts = style_texts(xml);
-    let style_sheet = resolve_css(&style_texts, injected_stylesheet);
+    // Injected rules precede internal rules of the same specificity.
+    let sources: Vec<_> = injected_stylesheet
+        .into_iter()
+        .chain(style_texts.iter().map(String::as_str))
+        .map(CssText::new)
+        .collect();
+    let style_sheet = resolve_css(&sources);
 
     parse_xml_node_children(
         xml.root(),
@@ -101,6 +108,7 @@ fn parse<'input>(
         false,
         &mut Ancestors {
             ids: Vec::new(),
+            variables: Variables::default(),
             max_depth,
         },
         &mut doc,
@@ -145,6 +153,7 @@ pub(crate) fn parse_tag_name(node: roxmltree::Node) -> Option<EId> {
 /// The XML ancestors of the current element, where the parent of a referenced element is the `use`.
 pub(super) struct Ancestors {
     ids: Vec<roxmltree::NodeId>,
+    variables: Variables,
     max_depth: u32,
 }
 
@@ -159,6 +168,7 @@ impl Ancestors {
     }
 
     pub(super) fn pop(&mut self) {
+        self.variables.pop(self.ids.len());
         self.ids.pop();
     }
 }
@@ -212,7 +222,15 @@ fn parse_xml_node<'input>(
     }
 
     ancestors.push(node)?;
-    let node_id = parse_svg_element(node, parent_id, tag_name, style_sheet, ignore_ids, doc)?;
+    let node_id = parse_svg_element(
+        node,
+        parent_id,
+        tag_name,
+        style_sheet,
+        ignore_ids,
+        ancestors,
+        doc,
+    )?;
 
     if tag_name == EId::Text {
         super::text::parse_svg_text_element(node, node_id, style_sheet, ancestors, doc)?;
@@ -234,12 +252,13 @@ fn parse_xml_node<'input>(
     Ok(())
 }
 
-pub(crate) fn parse_svg_element<'input>(
+pub(super) fn parse_svg_element<'input>(
     xml_node: roxmltree::Node<'_, 'input>,
     parent_id: NodeId,
     tag_name: EId,
     style_sheet: &simplecss::StyleSheet,
     ignore_ids: bool,
+    ancestors: &mut Ancestors,
     doc: &mut Document<'input>,
 ) -> Result<NodeId, Error> {
     let attrs_start_idx = doc.attrs.len();
@@ -365,6 +384,7 @@ pub(crate) fn parse_svg_element<'input>(
             for declaration in &rule.declarations {
                 write_declaration(
                     declaration,
+                    ancestors,
                     roxmltree::StringStorage::new_owned,
                     &mut insert_attribute,
                 );
@@ -376,15 +396,41 @@ pub(crate) fn parse_svg_element<'input>(
     if let Some(style) = xml_node.attribute_node("style") {
         match style.value_storage() {
             roxmltree::StringStorage::Borrowed(value) => write_declarations(
+                ancestors,
                 value,
                 roxmltree::StringStorage::Borrowed,
                 &mut insert_attribute,
             ),
             roxmltree::StringStorage::Owned(_) => write_declarations(
+                ancestors,
                 style.value(),
                 roxmltree::StringStorage::new_owned,
                 &mut insert_attribute,
             ),
+        }
+    }
+
+    // Resolve only the winning declarations, including references to
+    // variables declared later in the same rule. An invalid computed
+    // paint inherits, just as if the element had no paint declaration.
+    for i in (attrs_start_idx..doc.attrs.len()).rev() {
+        let attr = &mut doc.attrs[i];
+        if matches!(attr.name, AId::Fill | AId::Stroke) && attr.value.trim().starts_with("var(") {
+            match ancestors.variables.paint(attr.value.trim()) {
+                Some("initial") => {
+                    attr.value = roxmltree::StringStorage::Borrowed(if attr.name == AId::Fill {
+                        "black"
+                    } else {
+                        "none"
+                    });
+                }
+                Some(value) if value != "inherit" && svgtypes::Paint::from_str(value).is_ok() => {
+                    attr.value = roxmltree::StringStorage::new_owned(value);
+                }
+                _ => {
+                    doc.attrs.remove(i);
+                }
+            }
         }
     }
 
@@ -404,17 +450,19 @@ pub(crate) fn parse_svg_element<'input>(
 }
 
 fn write_declarations<'a, 'input>(
+    ancestors: &mut Ancestors,
     text: &'a str,
     storage: fn(&'a str) -> roxmltree::StringStorage<'input>,
     insert: &mut impl FnMut(AId, roxmltree::StringStorage<'input>, bool),
 ) {
-    for declaration in simplecss::DeclarationTokenizer::from(text) {
-        write_declaration(&declaration, storage, insert);
-    }
+    CssText::new(text).for_each_declaration(|declaration| {
+        write_declaration(&declaration, ancestors, storage, insert);
+    });
 }
 
 fn write_declaration<'a, 'input>(
     declaration: &Declaration<'a>,
+    ancestors: &mut Ancestors,
     storage: fn(&'a str) -> roxmltree::StringStorage<'input>,
     insert: &mut impl FnMut(AId, roxmltree::StringStorage<'input>, bool),
 ) {
@@ -422,7 +470,9 @@ fn write_declaration<'a, 'input>(
     let imp = declaration.important;
     let val = declaration.value;
 
-    if declaration.name == "marker" {
+    if declaration.name.starts_with("--") {
+        ancestors.variables.insert(ancestors.ids.len(), declaration);
+    } else if declaration.name == "marker" {
         insert(AId::MarkerStart, storage(val), imp);
         insert(AId::MarkerMid, storage(val), imp);
         insert(AId::MarkerEnd, storage(val), imp);
@@ -672,22 +722,19 @@ fn style_texts(xml: &roxmltree::Document) -> Vec<String> {
         .collect()
 }
 
-fn resolve_css<'a>(
-    style_texts: &'a [String],
-    style_sheet: Option<&'a str>,
-) -> simplecss::StyleSheet<'a> {
-    let mut sheet = simplecss::StyleSheet::new();
-
-    // Injected style sheets do not override internal ones (we mimic the logic of rsvg-convert),
-    // so we need to parse it first.
-    if let Some(style_sheet) = style_sheet {
-        sheet.parse_more(style_sheet);
+fn resolve_css<'a>(sources: &'a [CssText]) -> simplecss::StyleSheet<'a> {
+    let Some((first, rest)) = sources.split_first() else {
+        return simplecss::StyleSheet::new();
+    };
+    let mut sheet = first.parse();
+    if !rest.is_empty() {
+        for source in rest {
+            sheet.rules.extend(source.parse().rules);
+        }
+        sheet
+            .rules
+            .sort_by_cached_key(|rule| rule.selector.specificity());
     }
-
-    for text in style_texts {
-        sheet.parse_more(text);
-    }
-
     sheet
 }
 

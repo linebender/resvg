@@ -81,8 +81,15 @@ fn parse_svg_text_element_impl<'input>(
         }
 
         ancestors.push(node)?;
-        let node_id =
-            super::parse::parse_svg_element(node, parent_id, tag_name, style_sheet, false, doc)?;
+        let node_id = super::parse::parse_svg_element(
+            node,
+            parent_id,
+            tag_name,
+            style_sheet,
+            false,
+            ancestors,
+            doc,
+        )?;
         let space = get_xmlspace(doc, node_id, space);
 
         if is_tref {

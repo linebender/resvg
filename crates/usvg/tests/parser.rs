@@ -963,3 +963,119 @@ fn text_on_path_with_huge_scale() {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).unwrap();
     assert!(tree.node_by_id("text1").is_some());
 }
+
+#[test]
+fn missing_glyph_paints_inherit_per_use() {
+    // Typst defines the variables only on hover (linebender/resvg#1038).
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="10">
+        <style>
+            .glyph { fill: var(--glyph_fill); stroke: var(--glyph_stroke) }
+            .hover { --glyph_fill: #66bab7; --glyph_stroke: none }
+        </style>
+        <defs><path id="g" class="glyph" d="M1 1H9V9H1Z"/></defs>
+        <g fill="white" stroke="blue"><use href="#g"/></g>
+        <use x="10" href="#g" fill="red" class="hover"/>
+        <use x="20" href="#g" fill="red"/>
+    </svg>"##;
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+    fn glyphs(group: &usvg::Group, colors: &mut Vec<(usvg::Paint, Option<usvg::Paint>)>) {
+        for node in group.children() {
+            match node {
+                usvg::Node::Group(g) => glyphs(g, colors),
+                usvg::Node::Path(p) => colors.push((
+                    p.fill().unwrap().paint().clone(),
+                    p.stroke().map(|s| s.paint().clone()),
+                )),
+                _ => unreachable!(),
+            }
+        }
+    }
+
+    let mut colors = Vec::new();
+    glyphs(tree.root(), &mut colors);
+    let rgb = |r, g, b| usvg::Paint::Color(Color::new_rgb(r, g, b));
+    assert_eq!(
+        colors,
+        [
+            (rgb(255, 255, 255), Some(rgb(0, 0, 255))),
+            (rgb(102, 186, 183), None),
+            (rgb(255, 0, 0), None),
+        ]
+    );
+}
+
+#[test]
+fn paint_variables_in_the_cascade() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"
+                       style="--alias: var(--ink); --ink: red; fill: blue">
+        <style>
+            rect { fill: var(--ink); --ink: orange }
+            #a { --ink: #012345 !important; stroke: var(--alias) }
+        </style>
+        <rect id="a" width="1" height="1" style="--ink: green"/>
+        <rect id="b" width="1" height="1" style="fill:var(--Ink, var(--missing, rgb(2,3,4))); stroke: red"/>
+        <rect id="c" width="1" height="1" style="fill:var(--absent); --ink: green"/>
+        <path id="d" fill="var(--ink)" d="M0 0H1V1Z"/>
+    </svg>"##;
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+    let path = |id| {
+        let usvg::Node::Path(p) = tree.node_by_id(id).unwrap() else {
+            unreachable!()
+        };
+        p
+    };
+    let rgb = |r, g, b| usvg::Paint::Color(Color::new_rgb(r, g, b));
+    assert_eq!(path("a").fill().unwrap().paint(), &rgb(1, 35, 69));
+    assert_eq!(path("a").stroke().unwrap().paint(), &rgb(255, 0, 0));
+    assert_eq!(path("b").fill().unwrap().paint(), &rgb(2, 3, 4));
+    assert_eq!(path("b").stroke().unwrap().paint(), &rgb(255, 0, 0));
+    assert_eq!(path("c").fill().unwrap().paint(), &rgb(0, 0, 255));
+    assert_eq!(path("d").fill().unwrap().paint(), &rgb(255, 0, 0));
+}
+
+#[test]
+fn cyclic_paint_variables() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" stroke="red">
+        <rect width="10" height="10" style="--a:var(--b); --b:var(--a);
+            fill:var(--a, #deadbe); stroke:var(--b)"/>
+    </svg>"##;
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
+    let usvg::Node::Path(p) = &tree.root().children()[0] else {
+        unreachable!()
+    };
+    assert_eq!(
+        p.fill().unwrap().paint(),
+        &usvg::Paint::Color(Color::new_rgb(0xde, 0xad, 0xbe))
+    );
+    assert_eq!(
+        p.stroke().unwrap().paint(),
+        &usvg::Paint::Color(Color::new_rgb(255, 0, 0))
+    );
+}
+
+#[test]
+fn injected_paint_variables() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+        <style>rect { --ink: red; fill: var(--ink) }</style>
+        <rect width="10" height="10" style="--accent: var(--missing, #0102ff)"/>
+    </svg>"##;
+    let options = usvg::Options {
+        style_sheet: Some("rect { --ink: green; stroke: var(--accent) }".to_string()),
+        ..usvg::Options::default()
+    };
+    let tree = usvg::Tree::from_str(svg, &options, &usvg::Resolvers::default()).unwrap();
+    let usvg::Node::Path(p) = &tree.root().children()[0] else {
+        unreachable!()
+    };
+    assert_eq!(
+        p.fill().unwrap().paint(),
+        &usvg::Paint::Color(Color::new_rgb(255, 0, 0))
+    );
+    assert_eq!(
+        p.stroke().unwrap().paint(),
+        &usvg::Paint::Color(Color::new_rgb(1, 2, 255))
+    );
+}

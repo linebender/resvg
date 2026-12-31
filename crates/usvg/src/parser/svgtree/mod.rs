@@ -8,6 +8,7 @@ use std::str::FromStr;
 #[rustfmt::skip] mod names;
 mod parse;
 mod text;
+mod variables;
 
 use tiny_skia_path::Transform;
 
