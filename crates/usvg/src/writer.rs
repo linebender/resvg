@@ -581,6 +581,11 @@ fn write_element(node: &Node, is_clip_path: bool, opt: &WriteOptions, xml: &mut 
             xml.write_svg_attribute(AId::Width, &img.size().width());
             xml.write_svg_attribute(AId::Height, &img.size().height());
 
+            // A viewport clip, if needed, is already on the enclosing group.
+            // The transformed image may have a different aspect ratio.
+            if matches!(img.kind(), ImageKind::SVG(_)) {
+                xml.write_svg_attribute(AId::Overflow, "visible");
+            }
             xml.write_visibility(img.visible);
 
             match img.rendering_mode {

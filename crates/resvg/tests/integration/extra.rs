@@ -80,3 +80,58 @@ fn render_node_filter_on_empty_group() {
 fn render_node_filter_with_transform_on_shape() {
     assert_eq!(render_node("extra/filter-with-transform-on-shape", "g1"), 0);
 }
+
+// https://github.com/linebender/resvg/issues/427
+#[test]
+fn embedded_svg_filter_overflow() {
+    // The flood extends beyond the inner SVG on all four sides.
+    let inner = r#"<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>
+        <filter id='f' x='-50%' y='-50%' width='200%' height='200%'>
+            <feFlood flood-color='red'/>
+        </filter>
+        <rect width='10' height='10' filter='url(%23f)'/>
+    </svg>"#;
+    let inner = inner.replace('<', "%3C");
+    for (overflow, clipped) in [
+        ("", true),
+        ("overflow='hidden'", true),
+        ("overflow='visible'", false),
+    ] {
+        let svg = format!(
+            r#"<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'>
+            <image x='5' y='4' width='20' height='20' transform='translate(7 10)'
+                {overflow} href="data:image/svg+xml,{inner}"/>
+        </svg>"#
+        );
+        let parse = |s| {
+            usvg::Tree::from_str(s, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap()
+        };
+        let tree = parse(&svg);
+        let render = |tree: &usvg::Tree| {
+            crate::render_tree(
+                tree,
+                tree.size().to_int_size(),
+                tiny_skia::Transform::identity(),
+            )
+        };
+        let pixels = render(&tree);
+        for y in 0..48 {
+            for x in 0..48 {
+                let inside = if clipped {
+                    (12..32).contains(&x) && (14..34).contains(&y)
+                } else {
+                    (2..42).contains(&x) && (4..44).contains(&y)
+                };
+                assert_eq!(
+                    pixels.pixel(x, y).unwrap().alpha(),
+                    if inside { 255 } else { 0 },
+                    "{overflow} at {x},{y}"
+                );
+            }
+        }
+        assert_eq!(
+            pixels,
+            render(&parse(&tree.to_string(&usvg::WriteOptions::default())))
+        );
+    }
+}
