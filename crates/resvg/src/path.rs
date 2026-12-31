@@ -281,9 +281,19 @@ fn render_pattern_pixmap(
         .pre_translate(rect.x(), rect.y())
         .pre_scale(1.0 / sx, 1.0 / sy);
 
-    let window = pattern_window(tile, transform.pre_concat(shader), ctx.needed_bbox)?;
+    let window = pattern_window(tile, transform.pre_concat(shader), ctx.needed_bbox, || {
+        has_filter(pattern.root())
+    })?;
     let (pixmap, x, y) = render_pattern_window(pattern, ctx, content, tile, window)?;
     Some((pixmap, shader.pre_translate(x as f32, y as f32)))
+}
+
+fn has_filter(group: &usvg::Group) -> bool {
+    !group.filters().is_empty()
+        || group
+            .children()
+            .iter()
+            .any(|node| matches!(node, usvg::Node::Group(child) if has_filter(child)))
 }
 
 // Map the destination back to tile pixels. Keep the original period on
@@ -293,6 +303,7 @@ fn pattern_window(
     tile: tiny_skia::IntRect,
     to_device: tiny_skia::Transform,
     target: tiny_skia::IntRect,
+    has_filter: impl FnOnce() -> bool,
 ) -> Option<tiny_skia::IntRect> {
     // Round outwards in blocks to avoid clipping curves right at the
     // visible edge and to leave small patterns on the single-tile path.
@@ -310,6 +321,7 @@ fn pattern_window(
     } else {
         2
     };
+    let filtered = std::cell::LazyCell::new(has_filter);
     let axis = |start: i32, end: i32, period: u32| {
         let start = start.saturating_sub(pad).div_euclid(BLOCK) * BLOCK;
         let end = end
@@ -317,10 +329,17 @@ fn pattern_window(
             .map_or(i32::MAX, |v| v.div_euclid(BLOCK) * BLOCK);
         let len = end.abs_diff(start);
         if len >= period {
-            (0, period)
-        } else {
-            (start, len)
+            return (0, period);
         }
+
+        // A split needs a second buffer and a copy, and can run the same
+        // filter in up to four pieces. Require a corresponding reduction
+        // in pixels before splitting. Check for filters only when needed.
+        let wraps = start.rem_euclid(period as i32) as u32 + len > period;
+        if wraps && (len > period / 2 || (len > period / 4 && *filtered)) {
+            return (0, period);
+        }
+        (start, len)
     };
     let (x, width) = axis(samples.x(), samples.right(), tile.width());
     let (y, height) = axis(samples.y(), samples.bottom(), tile.height());
@@ -399,7 +418,7 @@ mod tests {
         for side in [20_480, 117_760] {
             let tile = IntRect::from_xywh(0, 0, side, side).unwrap();
             assert_eq!(
-                super::pattern_window(tile, Transform::identity(), target),
+                super::pattern_window(tile, Transform::identity(), target, || false),
                 Some(target)
             );
         }
@@ -408,19 +427,34 @@ mod tests {
         let tile = IntRect::from_xywh(0, 0, 20_480, 7).unwrap();
         let offset = Transform::from_translate(-1024.0, 3.0);
         assert_eq!(
-            super::pattern_window(tile, offset, target),
+            super::pattern_window(tile, offset, target, || false),
             IntRect::from_xywh(1024, 0, 512, 7)
         );
     }
 
     #[test]
+    fn wrapped_pattern_avoids_repeated_filter_work() {
+        let target = IntRect::from_xywh(0, 0, 256, 256).unwrap();
+        let offset = Transform::from_translate(32.0, 32.0);
+        let window = |side, filtered| {
+            let tile = IntRect::from_xywh(0, 0, side, side).unwrap();
+            super::pattern_window(tile, offset, target, || filtered).unwrap()
+        };
+
+        assert_eq!(window(640, false).width(), 640);
+        assert_eq!(window(1024, false).width(), 512);
+        assert_eq!(window(1024, true).width(), 1024);
+        assert_eq!(window(20_480, true).width(), 512);
+    }
+
+    #[test]
     fn oversized_pattern_matches_full_tile() {
-        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="768" height="768">
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024">
             <pattern id="p" patternUnits="userSpaceOnUse" x="13" y="11"
-                     width="768" height="768" patternTransform="rotate(17)">
-                <rect width="768" height="768" fill="blue"/>
+                     width="1024" height="1024" patternTransform="rotate(17)">
+                <rect width="1024" height="1024" fill="blue"/>
                 <rect width="30" height="30" fill="red"/>
-                <rect x="756" y="756" width="24" height="24" fill="yellow"/>
+                <rect x="1012" y="1012" width="24" height="24" fill="yellow"/>
             </pattern>
             <rect x="4" y="4" width="50" height="50" fill="url(#p)" stroke="url(#p)" stroke-width="6"/>
         </svg>"##;
@@ -433,7 +467,7 @@ mod tests {
             result
         };
 
-        let full = render(768);
+        let full = render(1024);
         let cropped = render(64);
         assert!(cropped.pixels().iter().any(|p| p.red() > 0));
         assert_eq!(

@@ -124,7 +124,12 @@ fn render_layer(
         // Make sure our filter region is not bigger than 5x the canvas size.
         // This is required mainly to prevent huge filter regions that would tank the performance.
         // It should not affect the final result in any way.
-        crate::geom::fit_to_rect(bbox.to_rect().round_out()?, ctx.max_bbox)?
+        let layer = crate::geom::fit_to_rect(bbox.to_rect().round_out()?, ctx.max_bbox)?;
+        // Wrapped patterns can visit a filter once per piece. Skip the filter
+        // when its entire output misses this piece. A partial overlap still
+        // needs the full layer because the filter can read beyond the edge.
+        layer.intersect(&ctx.needed_bbox)?;
+        layer
     };
 
     // Without filters, every pixel of the layer only affects the same pixel of the target,
@@ -197,6 +202,31 @@ fn convert_blend_mode(mode: usvg::BlendMode) -> tiny_skia::BlendMode {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn skip_only_fully_offscreen_filters() {
+        let svg = r##"<svg width="64" height="64" xmlns="http://www.w3.org/2000/svg">
+            <filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+                <feGaussianBlur stdDeviation="2"/>
+            </filter>
+            <rect width="32" height="32" filter="url(#f)"/>
+        </svg>"##;
+        let tree =
+            usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
+                .unwrap();
+        let usvg::Node::Group(group) = &tree.root().children()[0] else {
+            unreachable!()
+        };
+        let ctx = super::Context {
+            max_bbox: crate::max_filter_bbox(64, 64),
+            needed_bbox: tiny_skia::IntRect::from_xywh(0, 0, 64, 64).unwrap(),
+        };
+        let render_at =
+            |x| super::render_layer(group, &ctx, tiny_skia::Transform::from_translate(x, 0.0));
+        assert!(render_at(64.0).is_none());
+        // One visible column still needs the entire blur input.
+        assert_eq!(render_at(63.0).unwrap().1.width(), 32);
+    }
 
     // Derived from https://github.com/servo/servo/issues/42258.
     #[test]
