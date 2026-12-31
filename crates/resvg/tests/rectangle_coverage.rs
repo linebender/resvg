@@ -9,6 +9,7 @@ fn render(content: &str, transform: Transform) -> Pixmap {
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">{content}</svg>"#
         ),
         &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
     )
     .unwrap();
     let mut pixmap = Pixmap::new(24, 24).unwrap();
@@ -135,7 +136,12 @@ fn other_paths_and_skewed_rectangles_keep_the_general_rasterizer() {
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">
             <path id="p" d="{data}" fill-rule="evenodd"/></svg>"#
         );
-        let tree = resvg::usvg::Tree::from_str(&content, &resvg::usvg::Options::default()).unwrap();
+        let tree = resvg::usvg::Tree::from_str(
+            &content,
+            &resvg::usvg::Options::default(),
+            &resvg::usvg::Resolvers::default(),
+        )
+        .unwrap();
         let resvg::usvg::Node::Path(path) = tree.node_by_id("p").unwrap() else {
             panic!()
         };

@@ -1,0 +1,170 @@
+// Copyright 2021 the SVG Types Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+use crate::{Error, Stream};
+
+/// Representation of the [`<IRI>`] type.
+///
+/// [`<IRI>`]: https://www.w3.org/TR/SVG11/types.html#DataTypeIRI
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct IRI<'a>(pub &'a str);
+
+impl<'a> IRI<'a> {
+    /// Parsers a `IRI` from a string.
+    ///
+    /// By the SVG spec, the ID must contain only [Name] characters,
+    /// but since no one fallows this it will parse any characters.
+    ///
+    /// We can't use the `FromStr` trait because it requires
+    /// an owned value as a return type.
+    ///
+    /// [Name]: https://www.w3.org/TR/xml/#NT-Name
+    #[allow(clippy::should_implement_trait)]
+    pub fn from_str(text: &'a str) -> Result<Self, Error> {
+        Stream::parse_all(text, Stream::parse_iri).map(Self)
+    }
+}
+
+/// Representation of the [`<FuncIRI>`] type.
+///
+/// [`<FuncIRI>`]: https://www.w3.org/TR/SVG11/types.html#DataTypeFuncIRI
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct FuncIRI<'a>(pub &'a str);
+
+impl<'a> FuncIRI<'a> {
+    /// Parsers a `FuncIRI` from a string.
+    ///
+    /// By the SVG spec, the ID must contain only [Name] characters,
+    /// but since no one fallows this it will parse any characters.
+    ///
+    /// We can't use the `FromStr` trait because it requires
+    /// an owned value as a return type.
+    ///
+    /// [Name]: https://www.w3.org/TR/xml/#NT-Name
+    #[allow(clippy::should_implement_trait)]
+    pub fn from_str(text: &'a str) -> Result<Self, Error> {
+        Stream::parse_all(text, Stream::parse_func_iri).map(Self)
+    }
+}
+
+impl<'a> Stream<'a> {
+    fn parse_iri(&mut self) -> Result<&'a str, Error> {
+        self.expect("#")?;
+        let link = self.take_while(|c| !c.is_ascii_whitespace());
+
+        if link.is_empty() {
+            return Err(Error::InvalidValue);
+        }
+
+        Ok(link)
+    }
+
+    pub(crate) fn parse_func_iri(&mut self) -> Result<&'a str, Error> {
+        self.expect("url(")?;
+        self.skip_spaces();
+
+        let url = if matches!(self.peek(), Some(b'\'' | b'"')) {
+            self.parse_quoted_string()?.trim()
+        } else {
+            self.take_while(|c| !c.is_ascii_whitespace() && c != b')')
+        };
+
+        let link = url
+            .strip_prefix('#')
+            .filter(|link| !link.is_empty() && !link.contains(['\'', '"']))
+            .ok_or(Error::InvalidValue)?;
+
+        self.skip_spaces();
+        self.expect(")")?;
+        Ok(link)
+    }
+}
+
+#[rustfmt::skip]
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_iri_1() {
+        assert_eq!(IRI::from_str("#id").unwrap(), IRI("id"));
+    }
+
+    #[test]
+    fn parse_iri_2() {
+        assert_eq!(IRI::from_str("   #id   ").unwrap(), IRI("id"));
+    }
+
+    #[test]
+    fn parse_iri_3() {
+        // Trailing data is ok for the Stream, by not for IRI.
+        assert_eq!(Stream::from("#id   text").parse_iri().unwrap(), "id");
+        assert_eq!(IRI::from_str("   #id   text").unwrap_err(), Error::UnexpectedData(9));
+    }
+
+    #[test]
+    fn parse_iri_4() {
+        assert_eq!(IRI::from_str("#1").unwrap(), IRI("1"));
+    }
+
+    #[test]
+    fn parse_err_iri_1() {
+        assert_eq!(IRI::from_str("# id").unwrap_err(), Error::InvalidValue);
+    }
+
+    #[test]
+    fn parse_func_iri_1() {
+        assert_eq!(FuncIRI::from_str("url(#id)").unwrap(), FuncIRI("id"));
+    }
+
+    #[test]
+    fn parse_func_iri_2() {
+        assert_eq!(FuncIRI::from_str("url(#1)").unwrap(), FuncIRI("1"));
+    }
+
+    #[test]
+    fn parse_func_iri_3() {
+        assert_eq!(FuncIRI::from_str("    url(    #id    )   ").unwrap(), FuncIRI("id"));
+    }
+
+    #[test]
+    fn parse_func_iri_4() {
+        // Trailing data is ok for the Stream, by not for FuncIRI.
+        assert_eq!(Stream::from("url(#id) qwe").parse_func_iri().unwrap(), "id");
+        assert_eq!(FuncIRI::from_str("url(#id) qwe").unwrap_err(), Error::UnexpectedData(9));
+    }
+
+    #[test]
+    fn parse_func_iri_5() {
+        assert_eq!(FuncIRI::from_str("url('#id')").unwrap(), FuncIRI("id"));
+        assert_eq!(FuncIRI::from_str("url(' #id ')").unwrap(), FuncIRI("id"));
+    }
+
+    #[test]
+    fn parse_func_iri_6() {
+        assert_eq!(FuncIRI::from_str("url(\"#id\")").unwrap(), FuncIRI("id"));
+        assert_eq!(FuncIRI::from_str("url(\" #id \")").unwrap(), FuncIRI("id"));
+    }
+
+    #[test]
+    fn parse_err_func_iri_1() {
+        assert_eq!(FuncIRI::from_str("url ( #1 )").unwrap_err(), Error::UnexpectedData(0));
+    }
+
+    #[test]
+    fn parse_err_func_iri_2() {
+        assert_eq!(FuncIRI::from_str("url(#)").unwrap_err(), Error::InvalidValue);
+    }
+
+    #[test]
+    fn parse_err_func_iri_3() {
+        assert_eq!(FuncIRI::from_str("url(# id)").unwrap_err(), Error::InvalidValue);
+    }
+
+    #[test]
+    fn parse_err_func_iri_4() {
+        // If single quotes are present around the ID, they should be on both sides
+        assert_eq!(FuncIRI::from_str("url('#id)").unwrap_err(), Error::UnexpectedEnd);
+        assert_eq!(FuncIRI::from_str("url(#id')").unwrap_err(), Error::InvalidValue);
+    }
+}

@@ -1,11 +1,9 @@
 // Copyright 2023 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use std::sync::Arc;
+use std::sync::LazyLock;
 
-use once_cell::sync::Lazy;
-
-static GLOBAL_FONTDB: Lazy<Arc<usvg::fontdb::Database>> = Lazy::new(|| {
+static GLOBAL_FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
     let mut fontdb = usvg::fontdb::Database::new();
     fontdb.load_fonts_dir("../resvg/tests/fonts");
     fontdb.set_serif_family("Noto Serif");
@@ -13,7 +11,7 @@ static GLOBAL_FONTDB: Lazy<Arc<usvg::fontdb::Database>> = Lazy::new(|| {
     fontdb.set_cursive_family("Yellowtail");
     fontdb.set_fantasy_family("Sedgwick Ave Display");
     fontdb.set_monospace_family("Noto Mono");
-    Arc::new(fontdb)
+    usvg::FontdbResolver::new(move || fontdb)
 });
 
 fn resave(name: &str) {
@@ -29,39 +27,33 @@ fn resave_with_prefix(name: &str, id_prefix: &str) {
 }
 
 fn resave_impl(name: &str, id_prefix: Option<String>, preserve_text: bool) {
-    let input_svg = std::fs::read_to_string(format!("tests/files/{}.svg", name)).unwrap();
-
-    let tree = {
-        let opt = usvg::Options {
-            fontdb: GLOBAL_FONTDB.clone(),
-            ..Default::default()
-        };
-        usvg::Tree::from_str(&input_svg, &opt).unwrap()
-    };
-    let xml_opt = usvg::WriteOptions {
+    let input_svg = std::fs::read_to_string(format!("tests/files/{name}.svg")).unwrap();
+    let output_svg = parse(&input_svg).to_string(&usvg::WriteOptions {
         id_prefix,
         preserve_text,
         coordinates_precision: 4, // Reduce noise and file size.
         transforms_precision: 4,
         ..usvg::WriteOptions::default()
-    };
-    let output_svg = tree.to_string(&xml_opt);
+    });
+    let expected_path = format!("tests/files/{name}-expected.svg");
 
-    // std::fs::write(
-    //     format!("tests/files/{}-expected.svg", name),
-    //     output_svg.clone(),
-    // )
-    // .unwrap();
-
-    let expected_svg =
-        std::fs::read_to_string(format!("tests/files/{}-expected.svg", name)).unwrap();
-
-    if output_svg != expected_svg {
-        panic!(
-            "assertion failed: output_svg == expected_svg\n\nExpected:\n{}\n\nActual:\n{}",
-            expected_svg, output_svg
-        );
+    if std::env::var_os("MAKE_REF").is_some() {
+        std::fs::write(&expected_path, &output_svg).unwrap();
     }
+
+    let expected_svg = std::fs::read_to_string(&expected_path).unwrap();
+    assert!(
+        output_svg == expected_svg,
+        "Expected:\n{expected_svg}\n\nActual:\n{output_svg}"
+    );
+}
+
+fn parse(svg: &str) -> usvg::Tree {
+    let resolvers = usvg::Resolvers {
+        font: &*GLOBAL_FONTS,
+        ..usvg::Resolvers::default()
+    };
+    usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).unwrap()
 }
 
 #[test]
@@ -190,6 +182,11 @@ fn preserve_text_in_pattern() {
 }
 
 #[test]
+fn preserve_text_with_font_features() {
+    resave_with_text("preserve-text-with-font-features");
+}
+
+#[test]
 fn preserve_text_simple_case() {
     resave("preserve-text-simple-case");
 }
@@ -207,6 +204,11 @@ fn preserve_text_with_rotate() {
 #[test]
 fn preserve_text_with_complex_text_decoration() {
     resave_with_text("preserve-text-with-complex-text-decoration");
+}
+
+#[test]
+fn preserve_text_with_text_decoration_paint_order() {
+    resave_with_text("preserve-text-with-text-decoration-paint-order");
 }
 
 #[test]

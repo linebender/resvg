@@ -3,11 +3,13 @@
 
 use crate::OptionLog;
 
-pub struct Context {
-    pub max_bbox: tiny_skia::IntRect,
+pub(crate) struct Context {
+    pub(crate) max_bbox: tiny_skia::IntRect,
+    /// The part of the target pixmap that contributes to the final image.
+    pub(crate) needed_bbox: tiny_skia::IntRect,
 }
 
-pub fn render_nodes(
+pub(crate) fn render_nodes(
     parent: &usvg::Group,
     ctx: &Context,
     transform: tiny_skia::Transform,
@@ -18,7 +20,7 @@ pub fn render_nodes(
     }
 }
 
-pub fn render_node(
+pub(crate) fn render_node(
     node: &usvg::Node,
     ctx: &Context,
     transform: tiny_skia::Transform,
@@ -75,9 +77,11 @@ fn render_group(
     };
     let inv_rest = rest.invert()?;
 
-    let max_bbox = ctx.max_bbox.to_rect().transform(inv_rest)?.round_out()?;
-    let (layer, ibbox) =
-        render_layer(group, &Context { max_bbox }, inv_rest.pre_concat(transform))?;
+    let layer_ctx = Context {
+        max_bbox: ctx.max_bbox.to_rect().transform(inv_rest)?.round_out()?,
+        needed_bbox: ctx.needed_bbox.to_rect().transform(inv_rest)?.round_out()?,
+    };
+    let (layer, ibbox) = render_layer(group, &layer_ctx, inv_rest.pre_concat(transform))?;
 
     let paint = tiny_skia::Paint {
         shader: tiny_skia::Pattern::new(
@@ -117,22 +121,16 @@ fn render_layer(
     } else {
         // The bounding box for groups with filters is special and should not be expanded by 2px,
         // because it's already acting as a clipping region.
-        let bbox = tiny_skia::IntRect::from_xywh(
-            bbox.x().floor() as i32,
-            bbox.y().floor() as i32,
-            bbox.width().ceil().max(1.0) as u32,
-            bbox.height().ceil().max(1.0) as u32,
-        )?;
-        // Make sure our filter region is not bigger than 4x the canvas size.
+        // Make sure our filter region is not bigger than 5x the canvas size.
         // This is required mainly to prevent huge filter regions that would tank the performance.
         // It should not affect the final result in any way.
-        crate::geom::fit_to_rect(bbox, ctx.max_bbox)?
+        crate::geom::fit_to_rect(bbox.to_rect().round_out()?, ctx.max_bbox)?
     };
 
-    // Make sure our layer is not bigger than 4x the canvas size.
-    // This is required to prevent huge layers.
+    // Without filters, every pixel of the layer only affects the same pixel of the target,
+    // so the parts that don't contribute to the final image can be skipped.
     if group.filters().is_empty() {
-        ibbox = crate::geom::fit_to_rect(ibbox, ctx.max_bbox)?;
+        ibbox = crate::geom::fit_to_rect(ibbox, ctx.needed_bbox)?;
     }
 
     let shift_ts = {
@@ -148,6 +146,10 @@ fn render_layer(
     };
 
     let transform = shift_ts.pre_concat(transform);
+    let ctx = &Context {
+        max_bbox: ctx.max_bbox.translate(-ibbox.x(), -ibbox.y())?,
+        needed_bbox: tiny_skia::IntRect::from_xywh(0, 0, ibbox.width(), ibbox.height())?,
+    };
 
     let mut sub_pixmap = tiny_skia::Pixmap::new(ibbox.width(), ibbox.height())
         .log_none(|| log::warn!("Failed to allocate a group layer for: {:?}.", ibbox))?;
@@ -171,7 +173,7 @@ fn render_layer(
     Some((sub_pixmap, ibbox))
 }
 
-pub fn convert_blend_mode(mode: usvg::BlendMode) -> tiny_skia::BlendMode {
+fn convert_blend_mode(mode: usvg::BlendMode) -> tiny_skia::BlendMode {
     match mode {
         usvg::BlendMode::Normal => tiny_skia::BlendMode::SourceOver,
         usvg::BlendMode::Multiply => tiny_skia::BlendMode::Multiply,
@@ -200,7 +202,9 @@ mod tests {
     #[test]
     fn filter_bbox_outside_int_rect() {
         let svg = r#"<svg filter="url(#f)"><filter id="f" x="2em"><feFlood/></filter><path d="M0 0H1e8V1"/></svg>"#;
-        let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+        let tree =
+            usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
+                .unwrap();
         let mut pixmap = tiny_skia::Pixmap::new(1, 1).unwrap();
 
         // Just make sure we don't panic.

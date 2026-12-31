@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use kurbo::{ParamCurve, ParamCurveArclen};
 use svgtypes::Length;
 use tiny_skia_path::Path;
 
@@ -23,7 +24,7 @@ pub(crate) fn convert(node: SvgNode, state: &converter::State) -> Option<Arc<Pat
     }
 }
 
-pub(crate) fn convert_path(node: SvgNode) -> Option<Arc<Path>> {
+fn convert_path(node: SvgNode) -> Option<Arc<Path>> {
     let value: &str = node.attribute(AId::D)?;
     convert_path_data(value)
 }
@@ -68,6 +69,65 @@ pub(crate) fn convert_path_data(value: &str) -> Option<Arc<Path>> {
     }
 
     builder.finish().map(Arc::new)
+}
+
+pub(crate) fn author_path_length(node: SvgNode) -> Option<f32> {
+    node.attribute::<f32>(AId::PathLength)
+        .filter(|length| length.is_finite() && *length >= 0.0)
+}
+
+pub(crate) fn path_length(path: &Path) -> f64 {
+    let mut prev_mx = path.points()[0].x;
+    let mut prev_my = path.points()[0].y;
+    let mut prev_x = prev_mx;
+    let mut prev_y = prev_my;
+
+    fn create_curve_from_line(px: f32, py: f32, x: f32, y: f32) -> kurbo::CubicBez {
+        let line = kurbo::Line::new(
+            kurbo::Point::new(px as f64, py as f64),
+            kurbo::Point::new(x as f64, y as f64),
+        );
+        let p1 = line.eval(0.33);
+        let p2 = line.eval(0.66);
+        kurbo::CubicBez::new(line.p0, p1, p2, line.p1)
+    }
+
+    let mut length = 0.0;
+    for seg in path.segments() {
+        let curve = match seg {
+            tiny_skia_path::PathSegment::MoveTo(p) => {
+                prev_mx = p.x;
+                prev_my = p.y;
+                prev_x = p.x;
+                prev_y = p.y;
+                continue;
+            }
+            tiny_skia_path::PathSegment::LineTo(p) => {
+                create_curve_from_line(prev_x, prev_y, p.x, p.y)
+            }
+            tiny_skia_path::PathSegment::QuadTo(p1, p) => kurbo::QuadBez::new(
+                kurbo::Point::new(prev_x as f64, prev_y as f64),
+                kurbo::Point::new(p1.x as f64, p1.y as f64),
+                kurbo::Point::new(p.x as f64, p.y as f64),
+            )
+            .raise(),
+            tiny_skia_path::PathSegment::CubicTo(p1, p2, p) => kurbo::CubicBez::new(
+                kurbo::Point::new(prev_x as f64, prev_y as f64),
+                kurbo::Point::new(p1.x as f64, p1.y as f64),
+                kurbo::Point::new(p2.x as f64, p2.y as f64),
+                kurbo::Point::new(p.x as f64, p.y as f64),
+            ),
+            tiny_skia_path::PathSegment::Close => {
+                create_curve_from_line(prev_x, prev_y, prev_mx, prev_my)
+            }
+        };
+
+        length += curve.arclen(0.5);
+        prev_x = curve.p3.x as f32;
+        prev_y = curve.p3.y as f32;
+    }
+
+    length
 }
 
 fn convert_rect(node: SvgNode, state: &converter::State) -> Option<Arc<Path>> {
@@ -137,12 +197,12 @@ fn resolve_rx_ry(node: SvgNode, state: &converter::State) -> (f32, f32) {
 
     // Remove negative values first.
     if let Some(v) = rx_opt {
-        if v.number.is_sign_negative() {
+        if v.number < 0.0 {
             rx_opt = None;
         }
     }
     if let Some(v) = ry_opt {
-        if v.number.is_sign_negative() {
+        if v.number < 0.0 {
             ry_opt = None;
         }
     }
@@ -317,7 +377,9 @@ impl PathBuilderExt for tiny_skia_path::PathBuilder {
 
         match kurbo::Arc::from_svg_arc(&svg_arc) {
             Some(arc) => {
-                arc.to_cubic_beziers(0.1, |p1, p2, p| {
+                // The number of curves grows with the ratio of radius and tolerance.
+                let tolerance = (arc.radii.hypot() * 1e-9).max(0.1);
+                arc.to_cubic_beziers(tolerance, |p1, p2, p| {
                     self.cubic_to(
                         p1.x as f32,
                         p1.y as f32,

@@ -1,9 +1,9 @@
 <svg id="svg1" viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans">
     <title>Named value</title>
 
-    <g id="g1" font-size="12" transform="translate(10)">
+    <g id="g1" font-size="10" transform="translate(10)">
         <g id="g2" transform="translate(0 20)">
-            <text id="text1" transform="translate(0 -2)">12</text>
+            <text id="text1" transform="translate(0 -2)">10</text>
             <rect id="rect1" width="10em" height="10"/>
         </g>
 
@@ -57,6 +57,11 @@
             <!-- both rects should have equal width -->
             <rect id="rect11" font-size="50%" width="10em" height="5"/>
             <rect id="rect12" y="5" width="5em" height="5"/>
+        </g>
+
+        <g id="g13" transform="translate(0 350)">
+            <text id="text12" transform="translate(0 -2)">xxx-large</text>
+            <rect id="rect13" font-size="xxx-large" width="10em" height="10"/>
         </g>
     </g>
 
