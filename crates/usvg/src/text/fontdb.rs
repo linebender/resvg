@@ -108,16 +108,23 @@ impl FontResolver for FontdbResolver {
         let state = &*self.state;
         let base_face = state.db.face(state.id(*used.first()?)?)?;
 
-        for (i, face) in state.db.faces().enumerate() {
+        // Try exact matches first, keeping database order within each pass.
+        let candidates = |exact| {
+            state.db.faces().enumerate().filter(move |(_, face)| {
+                let style = base_face.style == face.style;
+                let weight = base_face.weight == face.weight;
+                let stretch = base_face.stretch == face.stretch;
+                match (style, weight, stretch) {
+                    (true, true, true) => exact,
+                    (false, false, false) => false,
+                    _ => !exact,
+                }
+            })
+        };
+
+        for (i, face) in candidates(true).chain(candidates(false)) {
             let key = FontKey(i as u64);
             if used.contains(&key) {
-                continue;
-            }
-
-            if base_face.style != face.style
-                && base_face.weight != face.weight
-                && base_face.stretch != face.stretch
-            {
                 continue;
             }
 
@@ -195,4 +202,45 @@ fn is_last_resort(font: &skrifa::FontRef) -> bool {
 
     font.head()
         .is_ok_and(|head| head.flags().contains(Flags::LAST_RESORT_FONT))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fallback_weight(weights: &[&str]) -> fontdb::Weight {
+        let mut db = Database::new();
+        db.load_font_data(std::fs::read("../resvg/tests/fonts/Yellowtail-Regular.ttf").unwrap());
+        for weight in weights {
+            let path = format!("../resvg/tests/fonts/NotoSans-{weight}.ttf");
+            db.load_font_data(std::fs::read(path).unwrap());
+        }
+        let resolver = FontdbResolver::new(move || db);
+        let font = Font {
+            families: vec![FontFamily::Named("Yellowtail".into())],
+            style: Default::default(),
+            stretch: Default::default(),
+            weight: 400,
+            variations: vec![],
+        };
+
+        // Yellowtail lacks the subscript two. Both Noto Sans faces have it.
+        let base = resolver.select_font(&font).unwrap();
+        let fallback = resolver.select_fallback('₂', &font, &[base]).unwrap();
+        let state = &*resolver.state;
+        state.db.face(state.id(fallback).unwrap()).unwrap().weight
+    }
+
+    #[test]
+    fn fallback_prefers_matching_weight() {
+        assert_eq!(
+            fallback_weight(&["Bold", "Regular"]),
+            fontdb::Weight::NORMAL
+        );
+        assert_eq!(
+            fallback_weight(&["Regular", "Bold"]),
+            fontdb::Weight::NORMAL
+        );
+        assert_eq!(fallback_weight(&["Bold"]), fontdb::Weight::BOLD);
+    }
 }
