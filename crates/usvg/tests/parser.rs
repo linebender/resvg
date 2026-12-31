@@ -669,7 +669,11 @@ fn empty_tspan_does_not_consume_text_position() {
         </text>
         <text x='40' y='140'> <tspan/> <tspan/> Two words</text>
         <text x='40' y='140'>Two<tspan/> <tspan>words</tspan></text>
+        <text x='40' y='140'> <tspan/> Two<tspan> words</tspan></text>
+        <text x='40' y='140'> <tspan/> &#160;<tspan> Text</tspan></text>
         <text x='40' y='140' xml:space='preserve'> <tspan/> Text</text>
+        <text x='40' y='140'> <tspan xml:space='preserve'/> Text</text>
+        <text x='40' y='140' font-size='0'> <tspan/> <tspan x='74' font-size='48'>Text</tspan></text>
     </svg>";
     let mut fontdb = usvg::fontdb::Database::new();
     fontdb.load_font_data(std::fs::read("../resvg/tests/fonts/NotoSans-Regular.ttf").unwrap());
@@ -680,18 +684,26 @@ fn empty_tspan_does_not_consume_text_position() {
     };
 
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).unwrap();
-    for (i, expected) in ["Text", "Two words", "Two words", "  Text"]
-        .iter()
-        .enumerate()
-    {
+    let cases = [
+        ("Text", 40.0),
+        ("Two words", 40.0),
+        ("Two words", 40.0),
+        ("Two words", 40.0),
+        ("\u{a0} Text", 40.0),
+        ("  Text", 40.0),
+        ("Text", 40.0),
+        ("Text", 74.0),
+    ];
+    assert_eq!(tree.root().children().len(), cases.len());
+    for (i, (expected, x)) in cases.into_iter().enumerate() {
         let usvg::Node::Text(text) = &tree.root().children()[i] else {
             unreachable!()
         };
         let [chunk] = text.chunks() else {
             unreachable!()
         };
-        assert_eq!(chunk.text(), *expected);
-        assert_eq!((chunk.x(), chunk.y()), (Some(40.0), Some(140.0)));
+        assert_eq!(chunk.text(), expected, "case {i}");
+        assert_eq!((chunk.x(), chunk.y()), (Some(x), Some(140.0)), "case {i}");
     }
 }
 
