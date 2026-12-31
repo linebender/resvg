@@ -14,6 +14,14 @@ fn subpixel_rect_position() {
 }
 
 #[test]
+fn rectangle_edge_coverage() {
+    assert_eq!(
+        render_extra_with_scale("extra/rectangle-edge-coverage", 2.0),
+        0
+    );
+}
+
+#[test]
 fn transformed_rect() {
     assert_eq!(render_extra("extra/transformed-rect"), 0);
 }
