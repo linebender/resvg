@@ -8,6 +8,10 @@ This changelog also contains important changes in dependencies.
 
 ## [Unreleased]
 
+### Added
+
+- Support for `:lang` in `<style/>` (#1375)
+
 ## [0.51.0] 2026-12-07
 
 This release has an MSRV of 1.89.0 for `usvg` and `resvg` and the C API.
