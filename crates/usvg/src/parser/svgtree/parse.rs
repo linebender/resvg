@@ -716,7 +716,23 @@ impl simplecss::Element for XmlNode<'_, '_> {
     fn pseudo_class_matches(&self, class: simplecss::PseudoClass) -> bool {
         match class {
             simplecss::PseudoClass::FirstChild => self.prev_sibling_element().is_none(),
-            // TODO: lang
+            simplecss::PseudoClass::Lang(lang) => {
+                let element_lang = self
+                    .0
+                    .ancestors()
+                    .find_map(|n| n.attribute((XML_NAMESPACE_NS, "lang")));
+                match element_lang {
+                    Some(element_lang) => {
+                        let mut parts = element_lang.split('-');
+                        lang.split('-').all(|wanted| {
+                            parts
+                                .next()
+                                .is_some_and(|part| part.eq_ignore_ascii_case(wanted))
+                        })
+                    }
+                    None => false,
+                }
+            }
             _ => false, // Since we are querying a static SVG we can ignore other pseudo-classes.
         }
     }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="svg1" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+    <title>Language selector</title>
+    <style id="style1" type="text/css">
+        rect { fill: red; }
+        :lang(en) { fill: green; }
+    </style>
+    <g id="g1" xml:lang="en-US">
+     <rect id="rect1" x="20" y="20" width="160" height="160"/>
+    </g>
+    <!-- image frame -->
+    <path id="frame" fill="none" stroke="#000" d="M1 1h198v198H1z"/>
+</svg>
