@@ -10,7 +10,7 @@ This changelog also contains important changes in dependencies.
 
 ### Added
 
-- Support for `:lang` in `<style/>` (#265)
+- Support for `:lang` in `<style/>` (#1375)
 
 ## [0.51.0] 2026-12-07
 
